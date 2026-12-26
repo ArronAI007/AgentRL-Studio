@@ -36,6 +36,10 @@ import {
   verifierVersions,
 } from "./db/schema.js";
 import { ApiError } from "./errors.js";
+import {
+  assertProjectRolloutCapacity,
+  getProjectExecutionPolicy,
+} from "./stage4.js";
 
 export interface ExportDatasetInput {
   id: string;
@@ -502,6 +506,16 @@ export class Stage2Service {
     if (selectedTasks.length !== taskIds.length) {
       throw new ApiError(400, "invalid_task", "One or more evaluation tasks do not exist");
     }
+    const executionPolicy = await getProjectExecutionPolicy(
+      this.db,
+      input.projectId,
+    );
+    await assertProjectRolloutCapacity(
+      this.db,
+      input.projectId,
+      selectedTasks.length,
+      executionPolicy.maxActiveRollouts,
+    );
 
     const rolloutIds: string[] = [];
     await this.db.transaction(async (transaction) => {
@@ -547,6 +561,7 @@ export class Stage2Service {
             jobId: `job_${randomUUID()}`,
             rolloutId,
             evaluationRunId: input.id,
+            executionRuntime: executionPolicy.runtime,
           },
         });
       }

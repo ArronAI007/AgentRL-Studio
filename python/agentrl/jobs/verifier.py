@@ -14,6 +14,10 @@ from agentrl.digest import sha256_digest
 from agentrl.environments.workspace import unpack_state_archive
 from agentrl.jobs.api_client import InternalApiClient
 from agentrl.verifiers.command import CommandVerifier
+from agentrl.verifiers.integrity import (
+    RewardIntegrityDetector,
+    apply_integrity_assessment,
+)
 
 
 def attach_reward(episode: Episode, reward: RewardVector) -> Episode:
@@ -95,6 +99,21 @@ class VerifierWorker:
                     verifier=context["verifier"],
                     workspace=workspace,
                 )
+                assessment = RewardIntegrityDetector().inspect(
+                    workspace=workspace,
+                    verifier=context["verifier"],
+                    environment=context["environment"],
+                    reward=result.reward,
+                )
+                integrity_bytes = json.dumps(
+                    assessment.report,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                integrity_receipt = self.api.upload_artifact(
+                    integrity_bytes,
+                    "application/vnd.agentrl.reward-integrity+json",
+                )
                 stdout_receipt = self.api.upload_artifact(
                     result.stdout, "text/plain"
                 )
@@ -110,6 +129,11 @@ class VerifierWorker:
                             artifact_digest,
                         ]
                     }
+                )
+                reward = apply_integrity_assessment(
+                    reward,
+                    assessment,
+                    report_digest=integrity_receipt["digest"],
                 )
                 finalized_episode = attach_reward(episode, reward)
                 finalized_episode_bytes = json.dumps(
@@ -143,6 +167,11 @@ class VerifierWorker:
                     "rewardArtifactDigest": reward_receipt["digest"],
                     "reward": reward.scalar,
                     "passed": reward.passed,
+                    "integrityStatus": (
+                        "passed" if assessment.passed else "violation"
+                    ),
+                    "integrityReport": assessment.report,
+                    "integrityArtifactDigest": integrity_receipt["digest"],
                 }
         except Exception as error:
             self.api.fail(

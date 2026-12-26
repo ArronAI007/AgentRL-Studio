@@ -37,6 +37,7 @@ export interface JobQueue {
     kind: QueueKind,
     workerId: string,
     leaseSeconds: number,
+    executionRuntime?: string,
   ): Promise<WorkerLease | null>;
   complete(
     lease: WorkerLease,
@@ -65,23 +66,32 @@ export class PgBossQueue implements JobQueue {
   }
 
   async publish(event: PublishEvent): Promise<void> {
-    await this.#boss.send(event.kind, event.payload, {
+    await this.#boss.send(
+      queueName(event.kind, stringValue(event.payload.executionRuntime, "docker")),
+      event.payload,
+      {
       singletonKey: event.id,
       retryLimit: 3,
       retryDelay: 5,
       retryBackoff: true,
       expireInSeconds: 3600,
-    });
+      },
+    );
   }
 
   async claim(
     kind: QueueKind,
     _workerId: string,
     leaseSeconds: number,
+    executionRuntime = "docker",
   ): Promise<WorkerLease | null> {
-    const fetched = await this.#boss.fetch(kind, 1, {
+    const fetched = await this.#boss.fetch(
+      queueName(kind, executionRuntime),
+      1,
+      {
       includeMetadata: true,
-    });
+      },
+    );
     const job = normalizeJob(fetched);
     if (!job) {
       return null;
@@ -144,4 +154,14 @@ function normalizeJob(fetched: unknown): QueueJob | null {
 
 function stringValue(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
+}
+
+export function queueName(kind: QueueKind, executionRuntime: string): string {
+  if (
+    kind === "rollout" &&
+    (executionRuntime === "kubernetes" || executionRuntime === "slurm")
+  ) {
+    return `${kind}.${executionRuntime}`;
+  }
+  return kind;
 }

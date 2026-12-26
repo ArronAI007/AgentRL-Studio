@@ -2,10 +2,12 @@ import type {
   ArtifactReceipt,
   DatasetVersion,
   EnvironmentVersion,
+  ExecutionPolicy,
   EvaluationRun,
   Rollout,
   TaskSpec,
   TrainingRun,
+  VerifierVersion,
 } from "@agentrl/domain";
 
 export interface CreateRolloutInput {
@@ -26,6 +28,8 @@ export interface HarborImportInput {
   version: string;
   createdBy: string;
   source: string;
+  visibility?: "project" | "private";
+  ownerTeamId?: string;
   spec: {
     taskId: string;
     taskName: string;
@@ -59,7 +63,36 @@ export interface CreateEnvironmentInput {
   provider: EnvironmentVersion["provider"];
   source: string;
   spec: Record<string, unknown>;
+  visibility?: "project" | "private";
+  ownerTeamId?: string;
   createdBy: string;
+}
+
+export interface CreateVerifierInput {
+  id: string;
+  projectId: string;
+  version: string;
+  kind: VerifierVersion["kind"];
+  config: Record<string, unknown>;
+  visibility?: "project" | "private";
+  ownerTeamId?: string;
+  createdBy: string;
+}
+
+export interface RegisterPluginInput {
+  id: string;
+  version: string;
+  projectId: string;
+  kind: "environment" | "verifier" | "trainer" | "harness" | "policy";
+  entrypoint: string;
+  configSchema: Record<string, unknown>;
+  capabilities: Record<string, boolean>;
+  packageDigest?: string;
+  files: Array<{
+    path: string;
+    digest: string;
+    sizeBytes: number;
+  }>;
 }
 
 export interface ExportDatasetInput {
@@ -207,6 +240,106 @@ export class AgentRLClient {
       environments: EnvironmentVersion[];
     }>(`/v1/environments${query}`);
     return response.environments;
+  }
+
+  async createVerifier(
+    input: CreateVerifierInput,
+  ): Promise<VerifierVersion> {
+    return this.#request("/v1/verifiers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async listVerifiers(projectId = ""): Promise<VerifierVersion[]> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{ verifiers: VerifierVersion[] }>(
+      `/v1/verifiers${query}`,
+    );
+    return response.verifiers;
+  }
+
+  async createTeam(
+    input: {
+      id: string;
+      projectId: string;
+      name: string;
+      createdBy: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.#request("/v1/teams", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async listTeams(projectId = ""): Promise<Array<Record<string, unknown>>> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{
+      teams: Array<Record<string, unknown>>;
+    }>(`/v1/teams${query}`);
+    return response.teams;
+  }
+
+  async addTeamMember(
+    teamId: string,
+    input: { principalId: string; role: "member" | "admin" },
+  ): Promise<Record<string, unknown>> {
+    return this.#request(`/v1/teams/${encodeURIComponent(teamId)}/members`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getExecutionPolicy(projectId: string): Promise<ExecutionPolicy> {
+    return this.#request(
+      `/v1/projects/${encodeURIComponent(projectId)}/execution-policy`,
+    );
+  }
+
+  async putExecutionPolicy(
+    projectId: string,
+    input: Omit<ExecutionPolicy, "projectId" | "updatedAt" | "updatedBy">,
+  ): Promise<ExecutionPolicy> {
+    return this.#request(
+      `/v1/projects/${encodeURIComponent(projectId)}/execution-policy`,
+      {
+        method: "PUT",
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
+  async registerPlugin(
+    input: RegisterPluginInput,
+  ): Promise<Record<string, unknown>> {
+    return this.#request("/v1/plugins", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async listPlugins(
+    projectId = "",
+    kind = "",
+  ): Promise<Array<Record<string, unknown>>> {
+    const query = new URLSearchParams();
+    if (projectId) {
+      query.set("projectId", projectId);
+    }
+    if (kind) {
+      query.set("kind", kind);
+    }
+    const queryString = query.toString();
+    const suffix = queryString ? `?${queryString}` : "";
+    const response = await this.#request<{
+      plugins: Array<Record<string, unknown>>;
+    }>(`/v1/plugins${suffix}`);
+    return response.plugins;
   }
 
   async importHarbor(input: HarborImportInput): Promise<HarborImportResult> {

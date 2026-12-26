@@ -32,4 +32,15 @@ describe("serverConfigSchema", () => {
       }),
     ).toThrow("AGENTRL_S3_ENDPOINT");
   });
+
+  it("rejects reusing the operator token", () => {
+    expect(() =>
+      serverConfigSchema.parse({
+        AGENTRL_DATABASE_URL: "postgres://localhost/agentrl",
+        AGENTRL_API_TOKEN: "admin",
+        AGENTRL_OPERATOR_TOKEN: "admin",
+        AGENTRL_INTERNAL_TOKEN: "internal",
+      }),
+    ).toThrow("AGENTRL_OPERATOR_TOKEN must differ");
+  });
 });

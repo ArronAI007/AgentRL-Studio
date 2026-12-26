@@ -1,0 +1,40 @@
+{
+  "id": "calculator-environment",
+  "version": "1.0.0",
+  "projectId": "prj_local",
+  "kind": "environment",
+  "entrypoint": "agentrl.environments.nemo_gym:import_nemo_gym_environment",
+  "configSchema": {
+    "type": "object",
+    "required": ["path"],
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "capabilities": {
+    "contentAddressed": true,
+    "manifestValidation": true,
+    "managedRuntime": false
+  },
+  "packageDigest": "sha256:b3590251c1703e4729ebbbd777467355c3a561f4955b8501d30fef75531b12ea",
+  "files": [
+    {
+      "path": "manifest.yaml",
+      "digest": "sha256:01a944a3cbffd8cff800583a6bc65c1089b61e3446e355b55d2c1426c5ae4987",
+      "sizeBytes": 672
+    },
+    {
+      "path": "datasets/train.jsonl",
+      "digest": "sha256:e3736173aabca1bd623efd726a76a2a95f80f4c1c765a46a278953719291f5f2",
+      "sizeBytes": 71
+    },
+    {
+      "path": "prompts/default.yaml",
+      "digest": "sha256:5db001fc36592a06e2945f5b2839ad41850159acd3bce384511b0ede09e35f58",
+      "sizeBytes": 17
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import type {
   TaskSpec,
 } from "@agentrl/domain";
 import { contentDigest } from "@agentrl/domain";
+import type { ExecutionPolicy } from "@agentrl/domain";
 import { and, desc, eq, gt, lt } from "drizzle-orm";
 import type { Pool } from "pg";
 import type { Database } from "./db/client.js";
@@ -24,6 +25,7 @@ import {
 } from "./db/schema.js";
 import { ApiError } from "./errors.js";
 import { toExperiment, toRollout, toTaskSpec } from "./mappers.js";
+import { getProjectExecutionPolicy } from "./stage4.js";
 
 export interface CreateRolloutInput {
   projectId: string;
@@ -33,6 +35,7 @@ export interface CreateRolloutInput {
   modelEndpointId: string;
   verifierVersionId: string;
   input: Record<string, unknown>;
+  executionRuntime?: ExecutionPolicy["runtime"];
 }
 
 export interface CreateTaskInput {
@@ -57,6 +60,8 @@ export interface HarborImportInput {
   version: string;
   createdBy: string;
   source: string;
+  visibility?: "project" | "private";
+  ownerTeamId?: string;
   spec: {
     taskId: string;
     taskName: string;
@@ -104,6 +109,7 @@ export interface RolloutExecutionContext {
     kind: string;
     config: Record<string, unknown>;
   };
+  executionPolicy: ExecutionPolicy;
 }
 
 export class ControlPlaneService {
@@ -377,6 +383,8 @@ export class ControlPlaneService {
           provider: "harbor",
           source: input.source,
           spec: input.spec,
+          visibility: input.visibility ?? "project",
+          ownerTeamId: input.ownerTeamId ?? null,
           createdBy: input.createdBy,
         })
         .returning();
@@ -389,6 +397,8 @@ export class ControlPlaneService {
           digest: verifierDigest,
           kind: "command",
           config: verifierConfig,
+          visibility: input.visibility ?? "project",
+          ownerTeamId: input.ownerTeamId ?? null,
           createdBy: input.createdBy,
         })
         .returning();
@@ -555,7 +565,11 @@ export class ControlPlaneService {
       await transaction.insert(outboxEvents).values({
         id: `out_${randomUUID()}`,
         kind: "rollout",
-        payload: { jobId, rolloutId: id },
+        payload: {
+          jobId,
+          rolloutId: id,
+          executionRuntime: input.executionRuntime ?? "docker",
+        },
       });
     });
 
@@ -648,6 +662,10 @@ export class ControlPlaneService {
 
   async getExecutionContext(id: string): Promise<RolloutExecutionContext> {
     const row = await this.#findRollout(id);
+    const executionPolicy = await getProjectExecutionPolicy(
+      this.db,
+      row.rollout.projectId,
+    );
     return {
       rollout: toRollout(
         row.rollout,
@@ -695,6 +713,7 @@ export class ControlPlaneService {
         kind: row.verifier.kind,
         config: row.verifier.config,
       },
+      executionPolicy,
     };
   }
 
@@ -957,6 +976,8 @@ export class ControlPlaneService {
       rewardArtifactDigest: string;
       reward: number;
       passed: boolean;
+      integrityStatus?: "not_checked" | "passed" | "violation";
+      integrityReport?: Record<string, unknown>;
     },
   ): Promise<void> {
     const current = await this.getRollout(rolloutId);
@@ -970,28 +991,58 @@ export class ControlPlaneService {
         `Cannot finish verification from ${current.status}`,
       );
     }
+    const executionPolicy = await getProjectExecutionPolicy(
+      this.db,
+      current.projectId,
+    );
+    const suppliedIntegrity = input.integrityStatus ?? "not_checked";
+    const integrityStatus =
+      suppliedIntegrity === "violation"
+        ? "violation"
+        : suppliedIntegrity === "passed"
+          ? "passed"
+          : executionPolicy.requireRewardIntegrity
+            ? "violation"
+            : "not_checked";
+    const integrityPassed = integrityStatus !== "violation";
+    const passed = input.passed && integrityPassed;
+    const reward = passed ? input.reward : 0;
+    const failureCode = !integrityPassed
+      ? "reward_integrity_violation"
+      : !input.passed
+        ? "verification_failed"
+        : null;
+    const failureMessage = !integrityPassed
+      ? "Reward integrity checks rejected the verifier result"
+      : !input.passed
+        ? "Deterministic verifier returned a failed result"
+        : null;
 
     await this.db.transaction(async (transaction) => {
       await transaction
         .update(rollouts)
         .set({
-          status: input.passed ? "succeeded" : "failed",
+          status: passed ? "succeeded" : "failed",
           episodeDigest: input.episodeArtifactDigest,
           rewardDigest: input.rewardArtifactDigest,
-          reward: input.reward,
-          failureCode: input.passed ? null : "verification_failed",
-          failureMessage: input.passed ? null : "Deterministic verifier returned a failed result",
+          reward,
+          failureCode,
+          failureMessage,
+          integrityStatus,
+          integrityReport: input.integrityReport ?? {},
           leaseExpiresAt: null,
           completedAt: new Date(),
         })
         .where(eq(rollouts.id, rolloutId));
       await transaction.insert(rolloutEvents).values({
         rolloutId,
-        type: input.passed ? "rollout.succeeded" : "rollout.failed",
+        type: passed ? "rollout.succeeded" : "rollout.failed",
         payload: {
-          reward: input.reward,
+          reward,
           episodeArtifactDigest: input.episodeArtifactDigest,
           rewardArtifactDigest: input.rewardArtifactDigest,
+          integrityStatus,
+          integrityReport: input.integrityReport ?? {},
         },
       });
     });

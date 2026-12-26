@@ -9,6 +9,8 @@ describe("RBAC", () => {
     expect(
       can({ id: "operator", roles: ["operator"] }, "worker:internal"),
     ).toBe(false);
+    expect(
+      can({ id: "admin", roles: ["admin"] }, "team:manage"),
+    ).toBe(true);
   });
 });
-

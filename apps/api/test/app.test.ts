@@ -5,6 +5,7 @@ import type { ArtifactStore } from "../src/artifacts.js";
 import type { ControlPlaneService } from "../src/service.js";
 import type { Stage2Service } from "../src/stage2.js";
 import type { Stage3Service } from "../src/stage3.js";
+import type { Stage4Service } from "../src/stage4.js";
 
 describe("artifact route", () => {
   it("keeps text/plain artifacts as binary", async () => {
@@ -32,6 +33,7 @@ describe("artifact route", () => {
       service,
       stage2: {} as Stage2Service,
       stage3: {} as Stage3Service,
+      stage4: {} as Stage4Service,
       artifacts,
       apiToken: "admin",
       internalToken: "internal",

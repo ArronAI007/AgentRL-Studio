@@ -33,6 +33,8 @@ export interface EnvironmentVersion extends Ownership {
   provider: "harbor" | "nemo_gym";
   source: string;
   spec: Record<string, unknown>;
+  visibility?: "project" | "private";
+  ownerTeamId?: Id;
 }
 
 export interface AgentHarnessVersion extends Ownership {
@@ -61,6 +63,8 @@ export interface VerifierVersion extends Ownership {
   digest: Digest;
   kind: "deterministic" | "command" | "composite";
   config: Record<string, unknown>;
+  visibility?: "project" | "private";
+  ownerTeamId?: Id;
 }
 
 export type RolloutStatus =
@@ -92,8 +96,36 @@ export interface Rollout {
   failureCode?: string;
   failureMessage?: string;
   createdAt: string;
+  integrityStatus?: "not_checked" | "passed" | "violation";
+  integrityReport?: Record<string, unknown>;
   startedAt?: string;
   completedAt?: string;
+}
+
+export interface Team extends Ownership {
+  id: Id;
+  name: string;
+}
+
+export interface ExecutionPolicy {
+  projectId: Id;
+  runtime: "docker" | "kubernetes" | "slurm";
+  sandboxNetwork: "none" | "bridge";
+  maxActiveRollouts: number;
+  requireRewardIntegrity: boolean;
+  labels: Record<string, string>;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface PluginManifest extends Ownership {
+  id: Id;
+  version: string;
+  kind: "environment" | "verifier" | "trainer" | "harness" | "policy";
+  entrypoint: string;
+  digest: Digest;
+  manifest: Record<string, unknown>;
+  status: "declared" | "verified";
 }
 
 export interface ArtifactReceipt {

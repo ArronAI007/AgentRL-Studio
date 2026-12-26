@@ -56,6 +56,12 @@ export interface ExecutionContext {
     kind: string;
     config: Record<string, unknown>;
   };
+  executionPolicy: {
+    runtime: "docker" | "kubernetes" | "slurm";
+    sandboxNetwork: "none" | "bridge";
+    maxActiveRollouts: number;
+    requireRewardIntegrity: boolean;
+  };
 }
 
 export class InternalApiClient {
@@ -76,13 +82,17 @@ export class InternalApiClient {
     this.#fetch = fetchImplementation;
   }
 
-  async claim(kind: WorkerLease["kind"]): Promise<WorkerLease | null> {
+  async claim(
+    kind: WorkerLease["kind"],
+    executionRuntime = process.env.AGENTRL_EXECUTION_RUNTIME ?? "docker",
+  ): Promise<WorkerLease | null> {
     const response = await this.#request("/v1/internal/jobs/claim", {
       method: "POST",
       body: JSON.stringify({
         kind,
         workerId: this.#workerId,
         leaseSeconds: 900,
+        executionRuntime,
       }),
     });
     const body = (await response.json()) as { lease: unknown };

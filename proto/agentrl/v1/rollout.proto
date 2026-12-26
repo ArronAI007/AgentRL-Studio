@@ -3,6 +3,7 @@ syntax = "proto3";
 package agentrl.v1;
 
 import "google/protobuf/timestamp.proto";
+import "google/protobuf/struct.proto";
 
 message Rollout {
   string id = 1;
@@ -20,6 +21,8 @@ message Rollout {
   google.protobuf.Timestamp started_at = 13;
   google.protobuf.Timestamp completed_at = 14;
   map<string, string> input = 15;
+  string integrity_status = 16;
+  google.protobuf.Struct integrity_report = 17;
 }
 
 enum RolloutStatus {
@@ -31,4 +34,3 @@ enum RolloutStatus {
   ROLLOUT_STATUS_FAILED = 5;
   ROLLOUT_STATUS_CANCELLED = 6;
 }
-

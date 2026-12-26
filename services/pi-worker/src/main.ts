@@ -51,6 +51,7 @@ const worker = new PiWorker({
       ? { hostRunRoot: sandbox.AGENTRL_SANDBOX_HOST_ROOT }
       : {}),
   },
+  executionRuntime: config.AGENTRL_EXECUTION_RUNTIME,
 });
 
 let running = true;
@@ -64,7 +65,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 while (running) {
   try {
-    const lease = await api.claim("rollout");
+    const lease = await api.claim(
+      "rollout",
+      config.AGENTRL_EXECUTION_RUNTIME,
+    );
     if (lease) {
       await worker.process(lease);
       continue;

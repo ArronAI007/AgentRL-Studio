@@ -13,6 +13,33 @@ export interface SandboxedCommand {
   command: HarnessCommand;
 }
 
+export function sandboxForExecutionPolicy(
+  sandbox: SandboxOptions,
+  workerRuntime: "docker" | "kubernetes" | "slurm",
+  policy: {
+    runtime: "docker" | "kubernetes" | "slurm";
+    sandboxNetwork: "none" | "bridge";
+  },
+): SandboxOptions {
+  if (policy.runtime !== workerRuntime) {
+    throw new Error(
+      `Pi worker runtime ${workerRuntime} cannot execute policy runtime ${policy.runtime}`,
+    );
+  }
+  if (workerRuntime !== "docker") {
+    if (sandbox.mode !== "local") {
+      throw new Error(
+        `${workerRuntime} workers must use local sandbox mode inside their managed allocation`,
+      );
+    }
+    return sandbox;
+  }
+  return {
+    ...sandbox,
+    network: policy.sandboxNetwork,
+  };
+}
+
 export function buildSandboxedCommand(input: {
   sandbox: SandboxOptions;
   workspaceRoot: string;

@@ -22,6 +22,7 @@ export const serverConfigSchema = z.object({
   AGENTRL_S3_SECRET_ACCESS_KEY: nonEmpty.optional(),
   AGENTRL_API_TOKEN: nonEmpty,
   AGENTRL_READ_TOKEN: nonEmpty.optional(),
+  AGENTRL_OPERATOR_TOKEN: nonEmpty.optional(),
   AGENTRL_INTERNAL_TOKEN: nonEmpty,
   AGENTRL_CORS_ORIGIN: z.string().url().optional(),
 }).superRefine((config, context) => {
@@ -48,6 +49,23 @@ export const serverConfigSchema = z.object({
       message: "AGENTRL_READ_TOKEN must differ from AGENTRL_API_TOKEN",
     });
   }
+  if (config.AGENTRL_OPERATOR_TOKEN === config.AGENTRL_API_TOKEN) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["AGENTRL_OPERATOR_TOKEN"],
+      message: "AGENTRL_OPERATOR_TOKEN must differ from AGENTRL_API_TOKEN",
+    });
+  }
+  if (
+    config.AGENTRL_OPERATOR_TOKEN &&
+    config.AGENTRL_OPERATOR_TOKEN === config.AGENTRL_READ_TOKEN
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["AGENTRL_OPERATOR_TOKEN"],
+      message: "AGENTRL_OPERATOR_TOKEN must differ from AGENTRL_READ_TOKEN",
+    });
+  }
 });
 
 export const workerConfigSchema = z.object({
@@ -55,6 +73,9 @@ export const workerConfigSchema = z.object({
   AGENTRL_INTERNAL_TOKEN: nonEmpty,
   AGENTRL_WORKER_ID: z.string().trim().min(1).optional(),
   AGENTRL_WORKER_POLL_MS: z.coerce.number().int().min(250).default(1000),
+  AGENTRL_EXECUTION_RUNTIME: z
+    .enum(["docker", "kubernetes", "slurm"])
+    .default("docker"),
 });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;

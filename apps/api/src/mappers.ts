@@ -115,6 +115,9 @@ export function toRollout(
     ...(row.failureCode ? { failureCode: row.failureCode } : {}),
     ...(row.failureMessage ? { failureMessage: row.failureMessage } : {}),
     createdAt: row.createdAt.toISOString(),
+    integrityStatus:
+      row.integrityStatus as NonNullable<Rollout["integrityStatus"]>,
+    integrityReport: row.integrityReport,
     ...(row.startedAt ? { startedAt: row.startedAt.toISOString() } : {}),
     ...(row.completedAt ? { completedAt: row.completedAt.toISOString() } : {}),
   };

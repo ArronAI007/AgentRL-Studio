@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildSandboxedCommand } from "../src/sandbox.js";
+import {
+  buildSandboxedCommand,
+  sandboxForExecutionPolicy,
+} from "../src/sandbox.js";
 
 describe("buildSandboxedCommand", () => {
   it("isolates a Docker rollout and never forwards the worker token", () => {
@@ -36,5 +39,40 @@ describe("buildSandboxedCommand", () => {
       "/workspace/.agentrl/pi-sessions",
     );
     expect(built.command.env.AGENTRL_INTERNAL_TOKEN).toBeUndefined();
+  });
+
+  it("enforces project network policy and managed local sandbox mode", () => {
+    const docker = sandboxForExecutionPolicy(
+      {
+        mode: "docker",
+        image: "agentrl/pi-sandbox:test",
+        network: "bridge",
+        localRunRoot: "/var/lib/runs",
+        hostRunRoot: "/host/runs",
+      },
+      "docker",
+      { runtime: "docker", sandboxNetwork: "none" },
+    );
+    expect(docker.network).toBe("none");
+
+    expect(
+      sandboxForExecutionPolicy(
+        { mode: "local", localRunRoot: "/tmp/runs" },
+        "kubernetes",
+        { runtime: "kubernetes", sandboxNetwork: "none" },
+      ).mode,
+    ).toBe("local");
+    expect(() =>
+      sandboxForExecutionPolicy(
+        {
+          mode: "docker",
+          image: "image",
+          localRunRoot: "/tmp/runs",
+          hostRunRoot: "/tmp/host",
+        },
+        "slurm",
+        { runtime: "slurm", sandboxNetwork: "none" },
+      ),
+    ).toThrow("must use local sandbox mode");
   });
 });

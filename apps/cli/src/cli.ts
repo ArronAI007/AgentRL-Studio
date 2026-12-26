@@ -13,8 +13,11 @@ import {
 
 type Client = Pick<
   AgentRLClient,
+  | "addTeamMember"
   | "createExperiment"
   | "createRollout"
+  | "createTeam"
+  | "createVerifier"
   | "cancelRollout"
   | "compareExperiment"
   | "compareFrameworks"
@@ -24,14 +27,20 @@ type Client = Pick<
   | "exportDataset"
   | "getDataset"
   | "getEvaluationRun"
+  | "getExecutionPolicy"
   | "getRollout"
   | "getTask"
   | "getTrainingRun"
   | "importHarbor"
   | "listAdapters"
   | "listEnvironments"
+  | "listPlugins"
   | "listRollouts"
+  | "listTeams"
   | "listTrainingRuns"
+  | "listVerifiers"
+  | "putExecutionPolicy"
+  | "registerPlugin"
 >;
 
 export interface CliDependencies {
@@ -105,6 +114,22 @@ export async function runCli(
         discoverNemoGym:
           dependencies.discoverNemoGym ?? discoverNemoGymEnvironment,
       });
+      return 0;
+    }
+    if (group === "verifier") {
+      await verifierCommand(action, rest, { client, env, stdout });
+      return 0;
+    }
+    if (group === "team") {
+      await teamCommand(action, rest, { client, env, stdout });
+      return 0;
+    }
+    if (group === "policy") {
+      await policyCommand(action, rest, { client, stdout });
+      return 0;
+    }
+    if (group === "plugin") {
+      await pluginCommand(action, rest, { client, env, stdout });
       return 0;
     }
     if (group === "rollout") {
@@ -185,6 +210,8 @@ async function harborImport(
       "created-by": { type: "string" },
       source: { type: "string" },
       python: { type: "string" },
+      visibility: { type: "string", default: "project" },
+      "owner-team": { type: "string" },
     },
   });
   const inputPath = parsed.positionals[0];
@@ -200,6 +227,12 @@ async function harborImport(
     context.env.AGENTRL_ACTOR ??
     context.env.USER ??
     "local";
+  if (
+    parsed.values.visibility !== "project" &&
+    parsed.values.visibility !== "private"
+  ) {
+    throw new CliError("--visibility must be project or private");
+  }
   const environment = await context.discoverHarbor({
     path: inputPath,
     projectId,
@@ -236,6 +269,10 @@ async function harborImport(
     createdBy,
     source: environment.source,
     spec: environment.spec,
+    visibility: parsed.values.visibility,
+    ...(parsed.values["owner-team"]
+      ? { ownerTeamId: parsed.values["owner-team"] }
+      : {}),
   });
   await writeJson(context.stdout, result);
 }
@@ -262,6 +299,8 @@ async function nemoGymImport(
       "created-by": { type: "string" },
       source: { type: "string" },
       python: { type: "string" },
+      visibility: { type: "string", default: "project" },
+      "owner-team": { type: "string" },
     },
   });
   const inputPath = parsed.positionals[0];
@@ -277,6 +316,12 @@ async function nemoGymImport(
     context.env.AGENTRL_ACTOR ??
     context.env.USER ??
     "local";
+  if (
+    parsed.values.visibility !== "project" &&
+    parsed.values.visibility !== "private"
+  ) {
+    throw new CliError("--visibility must be project or private");
+  }
   const environment = await context.discoverNemoGym({
     path: inputPath,
     projectId,
@@ -301,7 +346,314 @@ async function nemoGymImport(
       provider: environment.provider,
       source: environment.source,
       spec: environment.spec,
+      visibility: parsed.values.visibility,
+      ...(parsed.values["owner-team"]
+        ? { ownerTeamId: parsed.values["owner-team"] }
+        : {}),
       createdBy: environment.createdBy,
+    }),
+  );
+}
+
+async function verifierCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  if (action === "list") {
+    const parsed = parseArgs({
+      args,
+      options: { project: { type: "string" } },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.listVerifiers(parsed.values.project ?? ""),
+    );
+    return;
+  }
+  if (action !== "create") {
+    throw new CliError("Usage: agentrl verifier <create|list>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      id: { type: "string" },
+      project: { type: "string" },
+      version: { type: "string", default: "1.0.0" },
+      kind: { type: "string", default: "command" },
+      config: { type: "string", default: "{}" },
+      visibility: { type: "string", default: "project" },
+      "owner-team": { type: "string" },
+      "created-by": { type: "string" },
+    },
+  });
+  const kind = parsed.values.kind;
+  if (
+    !["deterministic", "command", "composite"].includes(kind)
+  ) {
+    throw new CliError("--kind must be deterministic, command or composite");
+  }
+  if (
+    parsed.values.visibility !== "project" &&
+    parsed.values.visibility !== "private"
+  ) {
+    throw new CliError("--visibility must be project or private");
+  }
+  await writeJson(
+    context.stdout,
+    await context.client.createVerifier({
+      id: requiredOption(parsed.values.id, "--id"),
+      projectId: requiredOption(parsed.values.project, "--project"),
+      version: parsed.values.version,
+      kind: kind as "deterministic" | "command" | "composite",
+      config: parseJsonObject(parsed.values.config, "--config"),
+      visibility: parsed.values.visibility,
+      ...(parsed.values["owner-team"]
+        ? { ownerTeamId: parsed.values["owner-team"] }
+        : {}),
+      createdBy: actor(context.env, parsed.values["created-by"]),
+    }),
+  );
+}
+
+async function teamCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  if (action === "list") {
+    const parsed = parseArgs({
+      args,
+      options: { project: { type: "string" } },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.listTeams(parsed.values.project ?? ""),
+    );
+    return;
+  }
+  if (action === "create") {
+    const parsed = parseArgs({
+      args,
+      options: {
+        id: { type: "string" },
+        project: { type: "string" },
+        name: { type: "string" },
+        "created-by": { type: "string" },
+      },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.createTeam({
+        id: requiredOption(parsed.values.id, "--id"),
+        projectId: requiredOption(parsed.values.project, "--project"),
+        name: requiredOption(parsed.values.name, "--name"),
+        createdBy: actor(context.env, parsed.values["created-by"]),
+      }),
+    );
+    return;
+  }
+  if (action === "add-member") {
+    const teamId = args[0];
+    if (!teamId || teamId.startsWith("-")) {
+      throw new CliError(
+        "Usage: agentrl team add-member <team-id> --principal <id> [--role member|admin]",
+      );
+    }
+    const parsed = parseArgs({
+      args: args.slice(1),
+      options: {
+        principal: { type: "string" },
+        role: { type: "string", default: "member" },
+      },
+    });
+    if (parsed.values.role !== "member" && parsed.values.role !== "admin") {
+      throw new CliError("--role must be member or admin");
+    }
+    await writeJson(
+      context.stdout,
+      await context.client.addTeamMember(teamId, {
+        principalId: requiredOption(parsed.values.principal, "--principal"),
+        role: parsed.values.role,
+      }),
+    );
+    return;
+  }
+  throw new CliError("Usage: agentrl team <create|list|add-member>");
+}
+
+async function policyCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  if (action === "get") {
+    const parsed = parseArgs({
+      args,
+      options: { project: { type: "string" } },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.getExecutionPolicy(
+        requiredOption(parsed.values.project, "--project"),
+      ),
+    );
+    return;
+  }
+  if (action !== "set") {
+    throw new CliError("Usage: agentrl policy <get|set>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      project: { type: "string" },
+      runtime: { type: "string", default: "docker" },
+      network: { type: "string", default: "bridge" },
+      "max-active": { type: "string", default: "8" },
+      "require-integrity": { type: "string", default: "true" },
+      labels: { type: "string", default: "{}" },
+    },
+  });
+  if (!["docker", "kubernetes", "slurm"].includes(parsed.values.runtime)) {
+    throw new CliError("--runtime must be docker, kubernetes or slurm");
+  }
+  if (parsed.values.network !== "none" && parsed.values.network !== "bridge") {
+    throw new CliError("--network must be none or bridge");
+  }
+  const maximum = Number(parsed.values["max-active"]);
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 1000) {
+    throw new CliError("--max-active must be an integer in 1..1000");
+  }
+  const labels = parseJsonObject(parsed.values.labels, "--labels");
+  if (
+    !Object.values(labels).every((value) => typeof value === "string")
+  ) {
+    throw new CliError("--labels values must be strings");
+  }
+  await writeJson(
+    context.stdout,
+    await context.client.putExecutionPolicy(
+      requiredOption(parsed.values.project, "--project"),
+      {
+        runtime: parsed.values.runtime as
+          | "docker"
+          | "kubernetes"
+          | "slurm",
+        sandboxNetwork: parsed.values.network as "none" | "bridge",
+        maxActiveRollouts: maximum,
+        requireRewardIntegrity: parseBoolean(
+          parsed.values["require-integrity"],
+          "--require-integrity",
+        ),
+        labels: labels as Record<string, string>,
+      },
+    ),
+  );
+}
+
+async function pluginCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  if (action === "list") {
+    const parsed = parseArgs({
+      args,
+      options: {
+        project: { type: "string" },
+        kind: { type: "string" },
+      },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.listPlugins(
+        parsed.values.project ?? "",
+        parsed.values.kind ?? "",
+      ),
+    );
+    return;
+  }
+  if (action !== "register") {
+    throw new CliError("Usage: agentrl plugin <register|list>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      id: { type: "string" },
+      version: { type: "string", default: "1.0.0" },
+      project: { type: "string" },
+      kind: { type: "string" },
+      entrypoint: { type: "string" },
+      "config-schema": { type: "string", default: "{}" },
+      capabilities: { type: "string", default: "{}" },
+      "package-digest": { type: "string" },
+      files: { type: "string", default: "[]" },
+    },
+  });
+  const kind = requiredOption(parsed.values.kind, "--kind");
+  if (
+    !["environment", "verifier", "trainer", "harness", "policy"].includes(
+      kind,
+    )
+  ) {
+    throw new CliError("Unsupported plugin kind");
+  }
+  const capabilities = parseJsonObject(
+    parsed.values.capabilities,
+    "--capabilities",
+  );
+  if (
+    !Object.values(capabilities).every(
+      (value) => typeof value === "boolean",
+    )
+  ) {
+    throw new CliError("--capabilities values must be booleans");
+  }
+  const files = JSON.parse(parsed.values.files) as unknown;
+  if (!Array.isArray(files)) {
+    throw new CliError("--files must be a JSON array");
+  }
+  await writeJson(
+    context.stdout,
+    await context.client.registerPlugin({
+      id: requiredOption(parsed.values.id, "--id"),
+      version: parsed.values.version,
+      projectId: requiredOption(parsed.values.project, "--project"),
+      kind: kind as
+        | "environment"
+        | "verifier"
+        | "trainer"
+        | "harness"
+        | "policy",
+      entrypoint: requiredOption(parsed.values.entrypoint, "--entrypoint"),
+      configSchema: parseJsonObject(
+        parsed.values["config-schema"],
+        "--config-schema",
+      ),
+      capabilities: capabilities as Record<string, boolean>,
+      ...(parsed.values["package-digest"]
+        ? { packageDigest: parsed.values["package-digest"] }
+        : {}),
+      files: files as Array<{
+        path: string;
+        digest: string;
+        sizeBytes: number;
+      }>,
     }),
   );
 }
@@ -665,6 +1017,20 @@ function parseJsonObject(
   }
 }
 
+function parseBoolean(value: string, option: string): boolean {
+  if (value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  throw new CliError(`${option} must be true or false`);
+}
+
+function actor(env: NodeJS.ProcessEnv, explicit?: string): string {
+  return explicit ?? env.AGENTRL_ACTOR ?? env.USER ?? "local";
+}
+
 async function rolloutCommand(
   action: string | undefined,
   args: string[],
@@ -811,7 +1177,11 @@ Usage:
   agentrl health
   agentrl adapters
   agentrl harbor import <path> --project <id> [--harness <id>] [--version <version>]
-  agentrl nemo-gym import <path> --project <id> [--version <version>]
+  agentrl nemo-gym import <path> --project <id> [--visibility project|private] [--owner-team <id>]
+  agentrl verifier create|list [--visibility project|private]
+  agentrl team create|list|add-member
+  agentrl policy get|set --project <id> --runtime docker|kubernetes|slurm
+  agentrl plugin register|list [--kind environment|verifier|trainer|harness|policy]
   agentrl experiment create --id <id> --project <id> --name <name>
   agentrl experiment compare <experiment-id> [--training-run <id>]
   agentrl experiment compare-frameworks <experiment-id> [--training-runs <id,id>]

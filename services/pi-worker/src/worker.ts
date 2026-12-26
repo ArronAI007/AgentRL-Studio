@@ -23,6 +23,7 @@ import {
 } from "./workspace.js";
 import {
   buildSandboxedCommand,
+  sandboxForExecutionPolicy,
   type SandboxOptions,
 } from "./sandbox.js";
 
@@ -35,6 +36,7 @@ export interface PiWorkerOptions {
   harnessTimeoutMs: number;
   modelApiKey?: string;
   sandbox: SandboxOptions;
+  executionRuntime?: "docker" | "kubernetes" | "slurm";
 }
 
 export class PiWorker {
@@ -103,6 +105,12 @@ export class PiWorker {
         `Pi worker cannot execute harness kind ${context.harness.kind}`,
       );
     }
+    const executionRuntime = this.options.executionRuntime ?? "docker";
+    const sandbox = sandboxForExecutionPolicy(
+      this.options.sandbox,
+      executionRuntime,
+      context.executionPolicy,
+    );
 
     const workspace = await prepareWorkspace(
       this.options.environmentsRoot,
@@ -140,7 +148,7 @@ export class PiWorker {
       const modelApiKey =
         this.options.modelApiKey ?? process.env.OPENAI_API_KEY ?? "agentrl-local";
       const sandboxed = buildSandboxedCommand({
-        sandbox: this.options.sandbox,
+        sandbox,
         workspaceRoot: workspace.root,
         workdir: workspace.workdir,
         artifactsDir: workspace.artifactsDir,

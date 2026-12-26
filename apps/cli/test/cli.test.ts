@@ -76,6 +76,45 @@ function client() {
       createdAt: new Date(0).toISOString(),
     })),
     listEnvironments: vi.fn(async () => []),
+    createVerifier: vi.fn(async (input: { id: string }) => ({
+      ...input,
+      digest: `sha256:${"a".repeat(64)}`,
+      createdAt: new Date(0).toISOString(),
+    })),
+    listVerifiers: vi.fn(async () => []),
+    createTeam: vi.fn(async (input: { id: string }) => ({
+      ...input,
+      createdAt: new Date(0).toISOString(),
+    })),
+    listTeams: vi.fn(async () => []),
+    addTeamMember: vi.fn(async () => ({
+      teamId: "team_1",
+      principalId: "api-operator",
+      role: "member",
+      createdAt: new Date(0).toISOString(),
+    })),
+    getExecutionPolicy: vi.fn(async () => ({
+      projectId: "prj_local",
+      runtime: "docker",
+      sandboxNetwork: "bridge",
+      maxActiveRollouts: 8,
+      requireRewardIntegrity: true,
+      labels: {},
+      updatedBy: "system",
+      updatedAt: new Date(0).toISOString(),
+    })),
+    putExecutionPolicy: vi.fn(async (projectId: string, input: object) => ({
+      projectId,
+      ...input,
+      updatedBy: "api-admin",
+      updatedAt: new Date(0).toISOString(),
+    })),
+    registerPlugin: vi.fn(async (input: { id: string }) => ({
+      ...input,
+      status: "declared",
+      createdAt: new Date(0).toISOString(),
+    })),
+    listPlugins: vi.fn(async () => []),
     exportDataset: vi.fn(async () => ({
       id: "dataset_1",
       version: "1.0.0",
@@ -306,5 +345,71 @@ describe("CLI", () => {
       "trn_rllm",
     ]);
     expect(JSON.parse(output[0] ?? "{}").entries).toEqual([]);
+  });
+
+  it("configures a managed execution policy", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+
+    const code = await runCli(
+      [
+        "policy",
+        "set",
+        "--project",
+        "prj_local",
+        "--runtime",
+        "kubernetes",
+        "--network",
+        "none",
+        "--max-active",
+        "4",
+        "--require-integrity",
+        "true",
+      ],
+      { client: fakeClient, stdout: (line) => output.push(line) },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.putExecutionPolicy).toHaveBeenCalledWith("prj_local", {
+      runtime: "kubernetes",
+      sandboxNetwork: "none",
+      maxActiveRollouts: 4,
+      requireRewardIntegrity: true,
+      labels: {},
+    });
+    expect(JSON.parse(output[0] ?? "{}").runtime).toBe("kubernetes");
+  });
+
+  it("registers a declared plugin manifest", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+
+    const code = await runCli(
+      [
+        "plugin",
+        "register",
+        "--id",
+        "environment-calculator",
+        "--project",
+        "prj_local",
+        "--kind",
+        "environment",
+        "--entrypoint",
+        "agentrl.environments:calculator",
+        "--capabilities",
+        '{"deterministic":true}',
+      ],
+      { client: fakeClient, stdout: (line) => output.push(line) },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.registerPlugin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "environment-calculator",
+        kind: "environment",
+        capabilities: { deterministic: true },
+      }),
+    );
+    expect(JSON.parse(output[0] ?? "{}").status).toBe("declared");
   });
 });

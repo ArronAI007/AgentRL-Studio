@@ -1,8 +1,8 @@
 # AgentRL Studio
 
 AgentRL Studio 是 Agent、环境、Reward、轨迹和训练框架之间的控制层与数据层。
-当前仓库已经完成阶段一、阶段二，并完成阶段三基础闭环：多训练后端适配层、
-能力矩阵、NeMo Gym 环境清单导入，以及基于共同任务集的跨框架比较。
+当前仓库已经完成阶段一至阶段三，并完成阶段四平台化 MVP：团队权限、私有资源、
+托管执行策略、Reward 完整性检测、Kubernetes/Slurm Worker 模板和插件清单注册。
 
 ## 架构
 
@@ -45,6 +45,7 @@ ConnectRPC 客户端而不改变领域对象。
 | 训练适配层 | Agent Lightning 1.0.4 官方 client/schema、Gateway Bridge、独立 Training Worker |
 | 阶段二 | Dataset 导出、TrainingRun 租约/指标、EvaluationRun、before/after comparison |
 | 阶段三 | rLLM / verl / SkyRL / AReaL 隔离适配、NeMo Gym、能力矩阵、跨框架比较 |
+| 阶段四 | Teams、私有资源、托管执行、Reward Hacking 防护、K8s/Slurm Worker 与插件清单 |
 | Web | 真实 API 驱动的 Rollout ledger、证据栏、SSE 事件流和 Rollout 提交 |
 | CLI | Harbor 导入、实验创建、Rollout 创建/查询/等待/取消、端到端 smoke |
 
@@ -166,6 +167,20 @@ rLLM、verl、SkyRL Train 和 AReaL 以固定版本 Adapter + `FrameworkBridge`
 未安装对应 Bridge 时会 fail closed，不会伪造训练成功。完整边界见
 [`docs/stage3.md`](docs/stage3.md)。
 
+## 阶段四：平台控制
+
+```bash
+pnpm agentrl team create --id team_alpha --project prj_local --name Alpha
+pnpm agentrl policy set --project prj_local \
+  --runtime docker --network bridge --max-active 8
+pnpm agentrl plugin list --project prj_local
+```
+
+私有 Environment/Verifier 仅对所属 Team 和管理员可见；Rollout、Task 和
+EvaluationRun 创建时会验证资源权限和项目并发策略。Verifier Worker 核对受保护
+测试文件、哈希与模块遮蔽，控制面再次强制执行完整性结果。Kubernetes/Slurm
+模板位于 `deployments/`，完整说明见 [`docs/stage4.md`](docs/stage4.md)。
+
 ## 开发与测试
 
 ```bash
@@ -208,15 +223,19 @@ services/harness-worker/  通用子进程运行器
 services/agent-lightning/ Agent Lightning 1.0.4 Gateway / Local Controller
 services/agent-lightning-worker/ 独立 Training Worker 环境
 examples/nemo-gym/       NeMo Gym 环境清单适配样例
+examples/plugins/        内容寻址环境包与插件清单样例
+deployments/kubernetes/  Kubernetes PI Worker 模板
+deployments/slurm/       Slurm PI Worker 模板
 packages/domain/          TypeScript 领域模型与内容哈希
 packages/adapter-api/     Adapter / Worker 协议
 packages/job-queue/       pg-boss Adapter
 python/agentrl/           轨迹、Reward、数据集和训练适配边界
-apps/cli/                 TypeScript CLI、阶段一至阶段三 smoke runner
+apps/cli/                 TypeScript CLI、阶段一至阶段四 smoke runner
 proto/agentrl/v1/         固定内部协议
 ```
 
 ## 明确暂缓
 
-本阶段不引入 Kubernetes、Ray、Temporal、ClickHouse、多区域对象存储、
-Chord/Cordis 或万能训练 YAML。训练后端保持各自原生配置和独立 Python 环境。
+本地 Compose 不内嵌 Kubernetes、Slurm、Ray、Temporal 或 ClickHouse；Kubernetes
+和 Slurm 以独立 Worker 部署模板接入。训练后端保持各自原生配置和独立 Python
+环境。

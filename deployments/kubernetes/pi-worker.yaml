@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentrl-pi-worker
+  labels:
+    app.kubernetes.io/name: agentrl-pi-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentrl-pi-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentrl-pi-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pi-worker
+          image: agentrl/pi-sandbox:local
+          imagePullPolicy: IfNotPresent
+          command:
+            - node
+            - dist/main.js
+          env:
+            - name: AGENTRL_API_URL
+              value: http://agentrl-api.agentrl.svc.cluster.local:4000
+            - name: AGENTRL_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agentrl-worker
+                  key: internal-token
+            - name: AGENTRL_EXECUTION_RUNTIME
+              value: kubernetes
+            - name: AGENTRL_SANDBOX_MODE
+              value: local
+            - name: AGENTRL_SANDBOX_RUN_ROOT
+              value: /tmp/agentrl-runs
+            - name: AGENTRL_ENVIRONMENTS_ROOT
+              value: /workspace
+            - name: AGENTRL_WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: environments
+              mountPath: /workspace
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: environments
+          persistentVolumeClaim:
+            claimName: agentrl-environments
+            readOnly: true

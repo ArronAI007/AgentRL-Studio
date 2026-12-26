@@ -1,4 +1,5 @@
 import {
+  boolean,
   bigint,
   bigserial,
   doublePrecision,
@@ -6,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -25,6 +27,8 @@ export const environmentVersions = pgTable("environment_versions", {
   provider: text("provider").notNull(),
   source: text("source").notNull(),
   spec: jsonb("spec").$type<Record<string, unknown>>().notNull(),
+  visibility: text("visibility").notNull().default("project"),
+  ownerTeamId: text("owner_team_id"),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -64,6 +68,8 @@ export const verifierVersions = pgTable("verifier_versions", {
   digest: text("digest").notNull(),
   kind: text("kind").notNull(),
   config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  visibility: text("visibility").notNull().default("project"),
+  ownerTeamId: text("owner_team_id"),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -121,6 +127,11 @@ export const rollouts = pgTable(
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     evaluationRunId: text("evaluation_run_id"),
+    integrityStatus: text("integrity_status").notNull().default("not_checked"),
+    integrityReport: jsonb("integrity_report")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
   },
   (table) => [index("rollouts_project_created_idx").on(table.projectId, table.createdAt)],
 );
@@ -221,6 +232,70 @@ export const evaluationRuns = pgTable(
   (table) => [
     index("evaluation_runs_experiment_created_idx").on(
       table.experimentId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const teams = pgTable(
+  "teams",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    name: text("name").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("teams_project_created_idx").on(table.projectId, table.createdAt)],
+);
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: text("team_id").notNull(),
+    principalId: text("principal_id").notNull(),
+    role: text("role").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.teamId, table.principalId] }),
+    index("team_members_principal_idx").on(table.principalId),
+    index("team_members_team_idx").on(table.teamId),
+  ],
+);
+
+export const executionPolicies = pgTable("execution_policies", {
+  projectId: text("project_id").primaryKey(),
+  runtime: text("runtime").notNull().default("docker"),
+  sandboxNetwork: text("sandbox_network").notNull().default("bridge"),
+  maxActiveRollouts: integer("max_active_rollouts").notNull().default(8),
+  requireRewardIntegrity: boolean("require_reward_integrity")
+    .notNull()
+    .default(true),
+  labels: jsonb("labels").$type<Record<string, string>>().notNull().default({}),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pluginManifests = pgTable(
+  "plugin_manifests",
+  {
+    id: text("id").notNull(),
+    version: text("version").notNull(),
+    projectId: text("project_id").notNull(),
+    kind: text("kind").notNull(),
+    entrypoint: text("entrypoint").notNull(),
+    digest: text("digest").notNull(),
+    manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
+    status: text("status").notNull(),
+    registeredBy: text("registered_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id, table.version] }),
+    index("plugin_manifests_project_kind_idx").on(
+      table.projectId,
+      table.kind,
       table.createdAt,
     ),
   ],

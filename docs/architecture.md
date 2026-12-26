@@ -20,6 +20,11 @@ The MVP computes reward only from deterministic commands or state checks.
 Model-as-judge output may be stored as a signal in a later phase, but cannot be
 the sole reward for a rollout.
 
+Before finalization, Verifier Worker checks protected test files against
+Environment hashes and rejects symlinks and Python module shadowing. The
+Control API re-applies the project integrity policy, so a missing or failed
+report forces reward to zero.
+
 ## Sandbox policy
 
 Each Pi rollout copies a symlink-free environment into a fresh run directory,
@@ -34,10 +39,13 @@ then starts a disposable Docker container with:
 The trusted Pi Worker owns the Docker socket. The harness child never receives
 it.
 
+Managed Kubernetes and Slurm workers run local sandbox mode inside the pod or
+allocation and claim runtime-specific rollout queues. Project execution policy
+controls runtime selection, sandbox network and the active-rollout quota.
+
 ## Adapter isolation
 
 Each RL backend must run in its own virtual environment or container. The
 platform shares `Episode`, `RewardVector`, `DatasetVersion`, and experiment
 objects, not framework Python objects. Backend-specific configuration remains
 native and is validated by that backend.
-

@@ -10,6 +10,7 @@ import { createDatabase } from "./db/client.js";
 import { ControlPlaneService } from "./service.js";
 import { Stage2Service } from "./stage2.js";
 import { Stage3Service } from "./stage3.js";
+import { Stage4Service } from "./stage4.js";
 
 const config = parseServerConfig();
 const { db, pool } = createDatabase(config.AGENTRL_DATABASE_URL);
@@ -35,11 +36,15 @@ const app = await buildApp({
   service: new ControlPlaneService(db, pool),
   stage2,
   stage3: new Stage3Service(db, stage2),
+  stage4: new Stage4Service(db),
   queue,
   artifacts,
   apiToken: config.AGENTRL_API_TOKEN,
   ...(config.AGENTRL_READ_TOKEN
     ? { readToken: config.AGENTRL_READ_TOKEN }
+    : {}),
+  ...(config.AGENTRL_OPERATOR_TOKEN
+    ? { operatorToken: config.AGENTRL_OPERATOR_TOKEN }
     : {}),
   internalToken: config.AGENTRL_INTERNAL_TOKEN,
   maxArtifactBytes: config.AGENTRL_MAX_ARTIFACT_BYTES,

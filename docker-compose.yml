@@ -60,6 +60,7 @@ services:
       AGENTRL_S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-agentrl-local-only}
       AGENTRL_API_TOKEN: ${AGENTRL_API_TOKEN:-agentrl-local-api-token}
       AGENTRL_READ_TOKEN: ${AGENTRL_READ_TOKEN:-agentrl-local-read-token}
+      AGENTRL_OPERATOR_TOKEN: ${AGENTRL_OPERATOR_TOKEN:-agentrl-local-operator-token}
       AGENTRL_INTERNAL_TOKEN: ${AGENTRL_INTERNAL_TOKEN:-agentrl-local-internal-token}
     depends_on:
       postgres:
@@ -115,6 +116,7 @@ services:
       AGENTRL_MODEL_API_KEY: ${AGENTRL_MODEL_API_KEY:-}
       AGENTRL_HARNESS_TIMEOUT_MS: 900000
       AGENTRL_SANDBOX_MODE: docker
+      AGENTRL_EXECUTION_RUNTIME: ${AGENTRL_EXECUTION_RUNTIME:-docker}
       AGENTRL_SANDBOX_IMAGE: agentrl/pi-sandbox:local
       AGENTRL_SANDBOX_NETWORK: ${AGENTRL_SANDBOX_NETWORK:-bridge}
       AGENTRL_SANDBOX_RUN_ROOT: /var/lib/agentrl/sandbox-runs

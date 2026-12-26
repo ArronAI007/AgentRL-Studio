@@ -12,6 +12,7 @@
     "smoke:stage1": "tsx src/smoke.ts",
     "smoke:stage2": "tsx src/smoke-stage2.ts",
     "smoke:stage3": "tsx src/smoke-stage3.ts",
+    "smoke:stage4": "tsx src/smoke-stage4.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"

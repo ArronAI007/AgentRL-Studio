@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import cors from "@fastify/cors";
-import { can, type Principal } from "@agentrl/auth";
+import { can, type Permission, type Principal } from "@agentrl/auth";
 import type { JobQueue } from "@agentrl/job-queue";
 import type { ArtifactStore } from "./artifacts.js";
 import Fastify, {
@@ -13,6 +13,7 @@ import { ApiError } from "./errors.js";
 import type { ControlPlaneService } from "./service.js";
 import type { Stage2Service } from "./stage2.js";
 import type { Stage3Service } from "./stage3.js";
+import type { Stage4Service } from "./stage4.js";
 
 const id = z.string().trim().min(1).max(200);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -43,6 +44,8 @@ const environmentInput = z.object({
   provider: z.enum(["harbor", "nemo_gym"]),
   source: z.string().trim().min(1),
   spec: jsonObject,
+  visibility: z.enum(["project", "private"]).default("project"),
+  ownerTeamId: id.optional(),
   createdBy: z.string().trim().min(1),
 });
 
@@ -74,6 +77,8 @@ const verifierInput = z.object({
   version: id,
   kind: z.enum(["deterministic", "command", "composite"]),
   config: jsonObject,
+  visibility: z.enum(["project", "private"]).default("project"),
+  ownerTeamId: id.optional(),
   createdBy: z.string().trim().min(1),
 });
 
@@ -110,6 +115,8 @@ const harborImportInput = z.object({
   version: id,
   createdBy: id,
   source: z.string().trim().min(1),
+  visibility: z.enum(["project", "private"]).default("project"),
+  ownerTeamId: id.optional(),
   spec: z.object({
     taskId: id,
     taskName: z.string().trim().min(1),
@@ -159,6 +166,7 @@ const claimInput = z.object({
   kind: workerKind,
   workerId: id,
   leaseSeconds: z.number().int().min(30).max(3600).default(900),
+  executionRuntime: z.enum(["docker", "kubernetes", "slurm"]).default("docker"),
 });
 
 const completeInput = z.object({
@@ -216,14 +224,66 @@ const evaluationRunInput = z.object({
   createdBy: id,
 });
 
+const teamInput = z.object({
+  id,
+  projectId: id,
+  name: z.string().trim().min(1).max(200),
+  createdBy: id,
+});
+
+const teamMemberInput = z.object({
+  principalId: id,
+  role: z.enum(["member", "admin"]).default("member"),
+});
+
+const executionPolicyInput = z.object({
+  runtime: z.enum(["docker", "kubernetes", "slurm"]),
+  sandboxNetwork: z.enum(["none", "bridge"]),
+  maxActiveRollouts: z.number().int().min(1).max(1000),
+  requireRewardIntegrity: z.boolean(),
+  labels: z.record(z.string(), z.string()).default({}),
+});
+
+const pluginInput = z.object({
+  id,
+  version: id,
+  projectId: id,
+  kind: z.enum(["environment", "verifier", "trainer", "harness", "policy"]),
+  entrypoint: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(
+      /^[A-Za-z0-9_.:/@-]+$/,
+      "Plugin entrypoint contains unsupported characters",
+    )
+    .refine((value) => !value.includes(".."), "Plugin entrypoint cannot contain .."),
+  configSchema: jsonObject,
+  capabilities: z.record(z.string(), z.boolean()),
+  packageDigest: digest.optional(),
+  files: z
+    .array(
+      z.object({
+        path: relativeFilePath,
+        digest,
+        sizeBytes: z.number().int().nonnegative(),
+      }),
+    )
+    .max(100_000)
+    .default([]),
+});
+
 export interface AppDependencies {
   service: ControlPlaneService;
   stage2: Stage2Service;
   stage3: Stage3Service;
+  stage4: Stage4Service;
   queue: JobQueue;
   artifacts: ArtifactStore;
   apiToken: string;
   readToken?: string;
+  operatorToken?: string;
   internalToken: string;
   maxArtifactBytes: number;
   corsOrigin?: string;
@@ -286,6 +346,12 @@ export async function buildApp(
       principal = { id: "api-admin", roles: ["admin"] };
     } else if (
       bearer &&
+      dependencies.operatorToken &&
+      tokensEqual(bearer, dependencies.operatorToken)
+    ) {
+      principal = { id: "api-operator", roles: ["operator"] };
+    } else if (
+      bearer &&
       dependencies.readToken &&
       tokensEqual(bearer, dependencies.readToken)
     ) {
@@ -294,10 +360,8 @@ export async function buildApp(
     if (!principal) {
       throw new ApiError(401, "unauthorized", "A valid bearer token is required");
     }
-    const permission =
-      request.method === "GET" || request.method === "HEAD"
-        ? "rollout:read"
-        : "admin:write";
+    (request as FastifyRequest & { principal?: Principal }).principal = principal;
+    const permission = requiredPermission(request.method, request.url);
     if (!can(principal, permission)) {
       throw new ApiError(403, "forbidden", "The supplied role cannot perform this action");
     }
@@ -357,14 +421,27 @@ export async function buildApp(
 
   app.post("/v1/environments", async (request, reply) => {
     const input = parse(environmentInput, request.body);
+    await dependencies.stage4.assertCanPublishResource(
+      principalOf(request),
+      input.projectId,
+      input.visibility,
+      input.ownerTeamId,
+    );
+    const { ownerTeamId, ...rest } = input;
     return reply
       .code(201)
-      .send(await dependencies.service.createEnvironment(input));
+      .send(
+        await dependencies.service.createEnvironment({
+          ...rest,
+          ...(ownerTeamId ? { ownerTeamId } : {}),
+        }),
+      );
   });
   app.get<{ Querystring: { projectId?: string } }>(
     "/v1/environments",
     async (request) => ({
-      environments: await dependencies.stage3.listEnvironments(
+      environments: await dependencies.stage4.listEnvironments(
+        principalOf(request),
         request.query.projectId ?? "",
       ),
     }),
@@ -395,10 +472,31 @@ export async function buildApp(
   );
   app.post("/v1/verifiers", async (request, reply) => {
     const input = parse(verifierInput, request.body);
+    await dependencies.stage4.assertCanPublishResource(
+      principalOf(request),
+      input.projectId,
+      input.visibility,
+      input.ownerTeamId,
+    );
+    const { ownerTeamId, ...rest } = input;
     return reply
       .code(201)
-      .send(await dependencies.service.createVerifier(input));
+      .send(
+        await dependencies.service.createVerifier({
+          ...rest,
+          ...(ownerTeamId ? { ownerTeamId } : {}),
+        }),
+      );
   });
+  app.get<{ Querystring: { projectId?: string } }>(
+    "/v1/verifiers",
+    async (request) => ({
+      verifiers: await dependencies.stage4.listVerifiers(
+        principalOf(request),
+        request.query.projectId ?? "",
+      ),
+    }),
+  );
 
   app.get<{ Querystring: { projectId?: string } }>(
     "/v1/tasks",
@@ -408,12 +506,99 @@ export async function buildApp(
   );
   app.post("/v1/tasks", async (request, reply) => {
     const input = parse(taskInput, request.body);
+    await dependencies.stage4.assertResourceRefsReadable(
+      principalOf(request),
+      {
+        environmentId: input.environment.id,
+        verifierId: input.verifier.id,
+      },
+    );
     return reply.code(201).send(await dependencies.service.createTask(input));
   });
   app.post("/v1/harbor/import", async (request, reply) => {
     const input = parse(harborImportInput, request.body);
-    return reply.code(201).send(await dependencies.service.importHarbor(input));
+    await dependencies.stage4.assertCanPublishResource(
+      principalOf(request),
+      input.projectId,
+      input.visibility,
+      input.ownerTeamId,
+    );
+    const { ownerTeamId, ...rest } = input;
+    return reply.code(201).send(
+      await dependencies.service.importHarbor({
+        ...rest,
+        ...(ownerTeamId ? { ownerTeamId } : {}),
+      }),
+    );
   });
+
+  app.post("/v1/teams", async (request, reply) => {
+    const input = parse(teamInput, request.body);
+    return reply
+      .code(201)
+      .send(await dependencies.stage4.createTeam(input));
+  });
+  app.get<{ Querystring: { projectId?: string } }>(
+    "/v1/teams",
+    async (request) => ({
+      teams: await dependencies.stage4.listTeams(
+        principalOf(request),
+        request.query.projectId ?? "",
+      ),
+    }),
+  );
+  app.post<{ Params: { id: string } }>(
+    "/v1/teams/:id/members",
+    async (request, reply) => {
+      const input = parse(teamMemberInput, request.body);
+      return reply
+        .code(201)
+        .send(
+          await dependencies.stage4.addTeamMember(
+            request.params.id,
+            input.principalId,
+            input.role,
+          ),
+        );
+    },
+  );
+  app.get<{ Params: { id: string } }>(
+    "/v1/projects/:id/execution-policy",
+    async (request) =>
+      dependencies.stage4.getExecutionPolicy(request.params.id),
+  );
+  app.put<{ Params: { id: string } }>(
+    "/v1/projects/:id/execution-policy",
+    async (request) => {
+      const input = parse(executionPolicyInput, request.body);
+      return dependencies.stage4.upsertExecutionPolicy(
+        request.params.id,
+        input,
+        principalOf(request).id,
+      );
+    },
+  );
+
+  app.post("/v1/plugins", async (request, reply) => {
+    const input = parse(pluginInput, request.body);
+    const { packageDigest, ...rest } = input;
+    return reply.code(201).send(
+      await dependencies.stage4.registerPlugin({
+        ...rest,
+        ...(packageDigest ? { packageDigest } : {}),
+        registeredBy: principalOf(request).id,
+      }),
+    );
+  });
+  app.get<{ Querystring: { projectId?: string; kind?: string } }>(
+    "/v1/plugins",
+    async (request) => ({
+      plugins: await dependencies.stage4.listPlugins(
+        request.query.projectId ?? "",
+        request.query.kind ?? "",
+      ),
+    }),
+  );
 
   app.get<{ Querystring: { projectId?: string } }>(
     "/v1/datasets",
@@ -481,6 +666,10 @@ export async function buildApp(
 
   app.post("/v1/evaluations", async (request, reply) => {
     const input = parse(evaluationRunInput, request.body);
+    await dependencies.stage4.assertTasksAccessible(
+      principalOf(request),
+      input.taskVersionIds,
+    );
     const { trainingRunId, ...rest } = input;
     return reply.code(201).send(
       await dependencies.stage2.createEvaluationRun({
@@ -518,28 +707,54 @@ export async function buildApp(
   app.get<{ Querystring: { projectId?: string } }>(
     "/v1/rollouts",
     async (request) => ({
-      rollouts: await dependencies.service.listRollouts(
-        request.query.projectId ?? "",
+      rollouts: await dependencies.stage4.filterReadableRollouts(
+        principalOf(request),
+        await dependencies.service.listRollouts(
+          request.query.projectId ?? "",
+        ),
       ),
     }),
   );
   app.post("/v1/rollouts", async (request, reply) => {
     const input = parse(rolloutInput, request.body);
+    const executionPolicy = await dependencies.stage4.checkRolloutAdmission(
+      principalOf(request),
+      input,
+    );
     return reply
       .code(201)
-      .send(await dependencies.service.createRollout(input));
+      .send(
+        await dependencies.service.createRollout({
+          ...input,
+          executionRuntime: executionPolicy.runtime,
+        }),
+      );
   });
   app.get<{ Params: { id: string } }>("/v1/rollouts/:id", async (request) => {
+    await dependencies.stage4.assertRolloutReadable(
+      principalOf(request),
+      request.params.id,
+    );
     return dependencies.service.getRollout(request.params.id);
   });
   app.post<{ Params: { id: string } }>(
     "/v1/rollouts/:id/cancel",
-    async (request) => dependencies.service.cancelRollout(request.params.id),
+    async (request) => {
+      await dependencies.stage4.assertRolloutReadable(
+        principalOf(request),
+        request.params.id,
+      );
+      return dependencies.service.cancelRollout(request.params.id);
+    },
   );
 
   app.get<{ Params: { id: string } }>(
     "/v1/rollouts/:id/events",
     async (request, reply) => {
+      await dependencies.stage4.assertRolloutReadable(
+        principalOf(request),
+        request.params.id,
+      );
       await dependencies.service.getRollout(request.params.id);
       const parsedLast = Number(request.headers["last-event-id"] ?? 0);
       let lastSequence = Number.isSafeInteger(parsedLast) ? parsedLast : 0;
@@ -650,6 +865,7 @@ export async function buildApp(
       input.kind,
       input.workerId,
       input.leaseSeconds,
+      input.executionRuntime,
     );
     if (!lease) {
       return { lease: null };
@@ -780,6 +996,21 @@ export async function buildApp(
         rewardArtifactDigest,
         reward: requiredNumber(result, "reward"),
         passed: requiredBoolean(result, "passed"),
+        ...(result.integrityStatus === "passed" ||
+        result.integrityStatus === "violation" ||
+        result.integrityStatus === "not_checked"
+          ? { integrityStatus: result.integrityStatus }
+          : {}),
+        ...(result.integrityReport &&
+        typeof result.integrityReport === "object" &&
+        !Array.isArray(result.integrityReport)
+          ? {
+              integrityReport: result.integrityReport as Record<
+                string,
+                unknown
+              >,
+            }
+          : {}),
       });
     } else if (input.kind === "training") {
       const trainingRunId = requiredString(result, "trainingRunId");
@@ -905,6 +1136,55 @@ export async function buildApp(
   );
 
   return app;
+}
+
+function principalOf(request: FastifyRequest): Principal {
+  const principal = (
+    request as FastifyRequest & { principal?: Principal }
+  ).principal;
+  if (!principal) {
+    throw new ApiError(401, "unauthorized", "Request principal is unavailable");
+  }
+  return principal;
+}
+
+function requiredPermission(method: string, rawUrl: string): Permission {
+  if (method === "GET" || method === "HEAD") {
+    return "rollout:read";
+  }
+  const path = rawUrl.split("?", 1)[0] ?? rawUrl;
+  if (path.startsWith("/v1/teams")) {
+    return "team:manage";
+  }
+  if (path.includes("/execution-policy")) {
+    return "policy:manage";
+  }
+  if (path.startsWith("/v1/plugins")) {
+    return "plugin:manage";
+  }
+  if (/^\/v1\/rollouts\/[^/]+\/cancel$/.test(path)) {
+    return "rollout:write";
+  }
+  if (
+    path === "/v1/rollouts" ||
+    path === "/v1/tasks" ||
+    path.startsWith("/v1/environments") ||
+    path.startsWith("/v1/verifiers") ||
+    path.startsWith("/v1/harnesses") ||
+    path.startsWith("/v1/models") ||
+    path.startsWith("/v1/harbor/")
+  ) {
+    return "task:write";
+  }
+  if (
+    path === "/v1/experiments" ||
+    path.startsWith("/v1/datasets") ||
+    path.startsWith("/v1/training-runs") ||
+    path.startsWith("/v1/evaluations")
+  ) {
+    return "experiment:write";
+  }
+  return "admin:write";
 }
 
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
