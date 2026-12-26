@@ -1,0 +1,7 @@
+version: v2
+plugins:
+  - local: protoc-gen-es
+    out: packages/contracts-generated/src
+    opt:
+      - target=ts
+

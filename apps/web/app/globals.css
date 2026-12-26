@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --paper: #ffffff;
+  --neutral: #f7f7f8;
+  --ink: #111113;
+  --muted: #66666d;
+  --line: #d8d8da;
+  --red: #e4002b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--neutral);
+}
+
+body {
+  margin: 0;
+  background: var(--neutral);
+  color: var(--ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+select:focus-visible,
+a:focus-visible,
+tr:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.grid-surface {
+  background-image:
+    linear-gradient(to right, rgba(216, 216, 218, 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(216, 216, 218, 0.55) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.status-rule::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-enter {
+    animation: row-enter 180ms ease-out both;
+  }
+}
+
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+

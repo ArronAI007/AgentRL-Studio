@@ -1,0 +1,186 @@
+import {
+  bigint,
+  bigserial,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+export const projects = pgTable("projects", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const environmentVersions = pgTable("environment_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  provider: text("provider").notNull(),
+  source: text("source").notNull(),
+  spec: jsonb("spec").$type<Record<string, unknown>>().notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const harnessVersions = pgTable("harness_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  kind: text("kind").notNull(),
+  executable: text("executable").notNull(),
+  defaultArgs: jsonb("default_args").$type<string[]>().notNull(),
+  capabilityManifest: jsonb("capability_manifest")
+    .$type<Record<string, unknown>>()
+    .notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const modelEndpoints = pgTable("model_endpoints", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  provider: text("provider").notNull(),
+  baseUrl: text("base_url").notNull(),
+  model: text("model").notNull(),
+  revision: text("revision"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const verifierVersions = pgTable("verifier_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  kind: text("kind").notNull(),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const taskVersions = pgTable("task_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  environmentId: text("environment_id").notNull(),
+  harnessVersionId: text("harness_version_id").notNull(),
+  verifierVersionId: text("verifier_version_id").notNull(),
+  inputSchema: jsonb("input_schema").$type<Record<string, unknown>>().notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const experiments = pgTable("experiments", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  datasetVersionId: text("dataset_version_id"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rollouts = pgTable(
+  "rollouts",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    experimentId: text("experiment_id").notNull(),
+    taskVersionId: text("task_version_id").notNull(),
+    harnessVersionId: text("harness_version_id").notNull(),
+    modelEndpointId: text("model_endpoint_id").notNull(),
+    verifierVersionId: text("verifier_version_id").notNull(),
+    status: text("status").notNull(),
+    attempt: integer("attempt").notNull().default(0),
+    verificationAttempt: integer("verification_attempt").notNull().default(0),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+    episodeDigest: text("episode_digest"),
+    rawSessionArtifactDigest: text("raw_session_artifact_digest"),
+    finalStateDigest: text("final_state_digest"),
+    finalStateArtifactDigest: text("final_state_artifact_digest"),
+    rewardDigest: text("reward_digest"),
+    reward: doublePrecision("reward"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [index("rollouts_project_created_idx").on(table.projectId, table.createdAt)],
+);
+
+export const rolloutEvents = pgTable(
+  "rollout_events",
+  {
+    sequence: bigserial("sequence", { mode: "number" }).primaryKey(),
+    rolloutId: text("rollout_id").notNull(),
+    type: text("type").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("rollout_events_rollout_sequence_idx").on(table.rolloutId, table.sequence),
+  ],
+);
+
+export const artifacts = pgTable("artifacts", {
+  digest: text("digest").primaryKey(),
+  uri: text("uri").notNull(),
+  mediaType: text("media_type").notNull(),
+  sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const outboxEvents = pgTable(
+  "outbox_events",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("outbox_events_pending_idx").on(table.createdAt)],
+);
+
+export const datasetVersions = pgTable("dataset_versions", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  format: text("format").notNull(),
+  artifactDigest: text("artifact_digest").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const trainingRuns = pgTable("training_runs", {
+  id: text("id").primaryKey(),
+  projectId: text("project_id").notNull(),
+  experimentId: text("experiment_id").notNull(),
+  backendId: text("backend_id").notNull(),
+  backendVersion: text("backend_version").notNull(),
+  backendDigest: text("backend_digest").notNull(),
+  status: text("status").notNull(),
+  externalJobId: text("external_job_id"),
+  resultArtifactDigest: text("result_artifact_digest"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+});

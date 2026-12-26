@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package agentrl.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+message Episode {
+  string schema_version = 1;
+  string episode_id = 2;
+  string rollout_id = 3;
+  string task_id = 4;
+  string environment_digest = 5;
+  HarnessRef harness = 6;
+  ModelRef policy_model = 7;
+  repeated ModelCall calls = 8;
+  repeated AgentAction actions = 9;
+  repeated Observation observations = 10;
+  google.protobuf.Struct reward = 11;
+  map<string, double> signals = 12;
+  repeated ArtifactRef artifacts = 13;
+  string final_state_digest = 14;
+  Cost cost = 15;
+  Timing timing = 16;
+  repeated string evidence_refs = 17;
+  google.protobuf.Timestamp started_at = 18;
+  google.protobuf.Timestamp completed_at = 19;
+}
+
+message HarnessRef {
+  string id = 1;
+  string version = 2;
+  string digest = 3;
+}
+
+message ModelRef {
+  string endpoint_id = 1;
+  string provider = 2;
+  string model = 3;
+  string revision = 4;
+}
+
+message ModelCall {
+  string id = 1;
+  string parent_call_id = 2;
+  string provider_request_id = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp completed_at = 5;
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+  repeated TokenRecord tokens = 8;
+  string finish_reason = 9;
+}
+
+message TokenRecord {
+  int32 token_id = 1;
+  string token = 2;
+  double logprob = 3;
+}
+
+message AgentAction {
+  string id = 1;
+  string call_id = 2;
+  string kind = 3;
+  string name = 4;
+  google.protobuf.Struct arguments = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}
+
+message Observation {
+  string id = 1;
+  string action_id = 2;
+  string kind = 3;
+  string content = 4;
+  google.protobuf.Struct data = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}
+
+message ArtifactRef {
+  string uri = 1;
+  string media_type = 2;
+  string digest = 3;
+  int64 size_bytes = 4;
+  string role = 5;
+}
+
+message Cost {
+  double amount = 1;
+  string currency = 2;
+}
+
+message Timing {
+  int64 wall_ms = 1;
+  int64 model_ms = 2;
+  int64 tool_ms = 3;
+}
+

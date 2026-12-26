@@ -1,0 +1,288 @@
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  runHarnessCommand,
+  HarnessTimeoutError,
+} from "@agentrl/harness-worker";
+import {
+  InternalApiClient,
+  createEpisode,
+  finalStateDigest,
+  type WorkerLease,
+} from "./internal-client.js";
+import { PiEventMapper } from "./pi-events.js";
+import {
+  archiveDirectory,
+  listFiles,
+  prepareWorkspace,
+} from "./workspace.js";
+import {
+  buildSandboxedCommand,
+  type SandboxOptions,
+} from "./sandbox.js";
+
+export interface PiWorkerOptions {
+  api: InternalApiClient;
+  workerId: string;
+  environmentsRoot: string;
+  piExecutable?: string;
+  piArgs?: string[];
+  harnessTimeoutMs: number;
+  modelApiKey?: string;
+  sandbox: SandboxOptions;
+}
+
+export class PiWorker {
+  constructor(readonly options: PiWorkerOptions) {}
+
+  async process(lease: WorkerLease): Promise<void> {
+    const rolloutId = lease.rolloutId;
+    if (!rolloutId) {
+      await this.options.api.fail(lease, {
+        code: "missing_rollout_id",
+        message: "Rollout job did not contain a rollout id",
+        retryable: false,
+      });
+      return;
+    }
+
+    const heartbeat = setInterval(() => {
+      void this.options.api.heartbeat(lease).catch((error: unknown) => {
+        process.stderr.write(
+          `[pi-worker:${this.options.workerId}] heartbeat failed: ${String(error)}\n`,
+        );
+      });
+    }, 30_000);
+
+    let completion: Record<string, unknown>;
+    try {
+      completion = await this.#execute(lease, rolloutId);
+    } catch (error) {
+      const retryable =
+        error instanceof HarnessTimeoutError ||
+        (error instanceof Error && /spawn|ENOENT|ECONN|socket/i.test(error.message));
+      try {
+        await this.options.api.fail(lease, {
+          code:
+            error instanceof HarnessTimeoutError
+              ? "harness_timeout"
+              : "harness_execution_failed",
+          message: error instanceof Error ? error.message : String(error),
+          retryable,
+        });
+      } finally {
+        clearInterval(heartbeat);
+      }
+      return;
+    }
+
+    try {
+      await this.options.api.complete(lease, completion);
+    } catch (error) {
+      // Keep the job unacknowledged so a completed upload can be retried by lease redelivery.
+      process.stderr.write(
+        `[pi-worker:${this.options.workerId}] completion report failed: ${String(error)}\n`,
+      );
+    } finally {
+      clearInterval(heartbeat);
+    }
+  }
+
+  async #execute(
+    lease: WorkerLease,
+    rolloutId: string,
+  ): Promise<Record<string, unknown>> {
+    const context = await this.options.api.getExecutionContext(rolloutId);
+    if (context.harness.kind !== "pi") {
+      throw new Error(
+        `Pi worker cannot execute harness kind ${context.harness.kind}`,
+      );
+    }
+
+    const workspace = await prepareWorkspace(
+      this.options.environmentsRoot,
+      context.environment.source,
+      context.environment.spec,
+      this.options.sandbox.localRunRoot,
+    );
+
+    try {
+      const sessionDir = path.join(workspace.root, ".agentrl");
+      const rawSessionPath = path.join(sessionDir, "pi-session.ndjson");
+      const finalStatePath = path.join(workspace.root, ".agentrl-final-state.tar.gz");
+      const mapper = new PiEventMapper();
+      let malformedLines = 0;
+      const startedAt = new Date().toISOString();
+      const eventLines: string[] = [];
+
+      const executable =
+        this.options.piExecutable ?? context.harness.executable;
+      const args = withJsonMode(
+        this.options.piArgs ?? context.harness.defaultArgs,
+      );
+      const sandboxed = buildSandboxedCommand({
+        sandbox: this.options.sandbox,
+        workspaceRoot: workspace.root,
+        workdir: workspace.workdir,
+        artifactsDir: workspace.artifactsDir,
+        executable,
+        args,
+        timeoutMs: this.options.harnessTimeoutMs,
+        environment: {
+          AGENTRL_ROLLOUT_ID: rolloutId,
+          AGENTRL_TASK_ID: context.task.id,
+          AGENTRL_WORKDIR: workspace.workdir,
+          AGENTRL_ARTIFACTS_DIR: workspace.artifactsDir,
+          AGENTRL_INPUT_JSON: JSON.stringify(context.rollout.input),
+          AGENTRL_MODEL_PROVIDER: context.model.provider,
+          AGENTRL_MODEL_BASE_URL: context.model.baseUrl,
+          AGENTRL_MODEL_NAME: context.model.model,
+          PI_MODEL_BASE_URL: context.model.baseUrl,
+          PI_MODEL: context.model.model,
+          PI_MODEL_API_KEY:
+            this.options.modelApiKey ?? process.env.OPENAI_API_KEY ?? "",
+          OPENAI_BASE_URL: context.model.baseUrl,
+          ...(this.options.modelApiKey
+            ? { OPENAI_API_KEY: this.options.modelApiKey }
+            : {}),
+        },
+      });
+      const result = await runHarnessCommand(
+        sandboxed.command,
+        (line) => {
+          eventLines.push(line);
+          try {
+            const event = JSON.parse(line) as Record<string, unknown>;
+            if (!event || typeof event !== "object" || Array.isArray(event)) {
+              malformedLines += 1;
+              return;
+            }
+            const timestamp =
+              typeof event.timestamp === "string"
+                ? event.timestamp
+                : new Date().toISOString();
+            mapper.consume(event, timestamp);
+          } catch {
+            malformedLines += 1;
+          }
+        },
+      );
+      const completedAt = new Date().toISOString();
+
+      await writeFile(
+        rawSessionPath,
+        eventLines.length > 0 ? `${eventLines.join("\n")}\n` : result.stdout,
+        "utf8",
+      );
+      const rawSession = await this.options.api.uploadArtifact(
+        await readFile(rawSessionPath),
+        "application/x-ndjson",
+      );
+      const stderrArtifact = await this.options.api.uploadArtifact(
+        Buffer.from(result.stderr, "utf8"),
+        "text/plain",
+      );
+
+      if (result.exitCode !== 0) {
+        throw new Error(
+          `Pi exited with code ${result.exitCode ?? "null"} (raw session ${rawSession.digest})`,
+        );
+      }
+
+      const generatedArtifacts = [];
+      for (const relativePath of await listArtifactPaths(workspace.artifactsDir)) {
+        const absolutePath = path.join(workspace.artifactsDir, relativePath);
+        generatedArtifacts.push(
+          await this.options.api.uploadArtifact(
+            await readFile(absolutePath),
+            mediaTypeFor(relativePath),
+          ),
+        );
+      }
+
+      const stateFiles = await listFiles(workspace.workdir);
+      const stateDigest = finalStateDigest(stateFiles);
+      await archiveDirectory(workspace.workdir, finalStatePath);
+      const stateArtifact = await this.options.api.uploadArtifact(
+        await readFile(finalStatePath),
+        "application/gzip",
+      );
+
+      const signals: Record<string, number> = {
+        ...mapper.signals,
+        malformed_event_lines: malformedLines,
+        unknown_event_types: mapper.unknownEventTypes.size,
+      };
+      if (mapper.unknownEventTypes.size > 0) {
+        signals.unknown_event_type_names = mapper.unknownEventTypes.size;
+      }
+
+      const episode = createEpisode({
+        lease,
+        context,
+        calls: mapper.calls,
+        actions: mapper.actions,
+        observations: mapper.observations,
+        signals,
+        artifacts: [
+          rawSession,
+          stderrArtifact,
+          stateArtifact,
+          ...generatedArtifacts,
+        ],
+        finalStateDigest: stateDigest,
+        durationMs: result.durationMs,
+        startedAt,
+        completedAt,
+        evidenceRefs: [rawSession.digest, stderrArtifact.digest, stateArtifact.digest],
+      });
+      const episodeBytes = Buffer.from(JSON.stringify(episode), "utf8");
+      const episodeArtifact = await this.options.api.uploadArtifact(
+        episodeBytes,
+        "application/vnd.agentrl.episode+json",
+      );
+
+      return {
+        rolloutId,
+        episodeArtifactDigest: episodeArtifact.digest,
+        rawSessionArtifactDigest: rawSession.digest,
+        finalStateDigest: stateDigest,
+        finalStateArtifactDigest: stateArtifact.digest,
+        durationMs: result.durationMs,
+      };
+    } finally {
+      await workspace.cleanup().catch((error: unknown) => {
+        process.stderr.write(
+          `[pi-worker:${this.options.workerId}] workspace cleanup failed: ${String(error)}\n`,
+        );
+      });
+    }
+  }
+}
+
+function withJsonMode(defaultArgs: string[]): string[] {
+  if (defaultArgs.includes("--mode")) {
+    return [...defaultArgs];
+  }
+  return [...defaultArgs, "--mode", "json"];
+}
+
+async function listArtifactPaths(root: string): Promise<string[]> {
+  return (await listFiles(root)).map((file) => file.path);
+}
+
+function mediaTypeFor(filePath: string): string {
+  if (filePath.endsWith(".json")) {
+    return "application/vnd.agentrl.artifact+json";
+  }
+  if (filePath.endsWith(".log") || filePath.endsWith(".txt")) {
+    return "text/plain";
+  }
+  if (filePath.endsWith(".html")) {
+    return "text/html";
+  }
+  if (filePath.endsWith(".png")) {
+    return "image/png";
+  }
+  return "application/octet-stream";
+}

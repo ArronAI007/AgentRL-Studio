@@ -1,0 +1,16 @@
+id = "tsk_calculator_v1"
+version = "1.0.0"
+name = "Fix calculator edge cases"
+description = "Repair the calculator implementation until the deterministic tests pass."
+environment = "harbor"
+workspace = "workspace"
+test_command = [
+  "python3",
+  "-m",
+  "unittest",
+  "discover",
+  "-s",
+  "tests",
+  "-p",
+  "test_*.py",
+]

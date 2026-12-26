@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package agentrl.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+message TaskSpec {
+  string id = 1;
+  string version = 2;
+  string digest = 3;
+  string project_id = 4;
+  string name = 5;
+  string description = 6;
+  string environment_version_id = 7;
+  string default_harness_version_id = 8;
+  string verifier_version_id = 9;
+  google.protobuf.Struct input_schema = 10;
+  google.protobuf.Struct metadata = 11;
+  string created_by = 12;
+  google.protobuf.Timestamp created_at = 13;
+}
+
+message Experiment {
+  string id = 1;
+  string project_id = 2;
+  string name = 3;
+  string description = 4;
+  string dataset_version_id = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message TrainingRecipe {
+  string schema_version = 1;
+  string project_id = 2;
+  string experiment_id = 3;
+  string dataset_version_id = 4;
+  BackendDefinition backend = 5;
+  google.protobuf.Struct hyperparameters = 6;
+}
+
+message BackendDefinition {
+  string id = 1;
+  google.protobuf.Struct config = 2;
+}
+
+message TrainingRun {
+  string id = 1;
+  string experiment_id = 2;
+  string backend_id = 3;
+  string status = 4;
+  string external_job_id = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp completed_at = 7;
+}
+

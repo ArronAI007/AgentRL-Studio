@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package agentrl.v1;
+
+message RewardVector {
+  string schema_version = 1;
+  string rollout_id = 2;
+  string verifier_id = 3;
+  string verifier_version = 4;
+  double scalar = 5;
+  bool passed = 6;
+  map<string, double> components = 7;
+  repeated RewardCheck checks = 8;
+  repeated string evidence_refs = 9;
+}
+
+message RewardCheck {
+  string id = 1;
+  string kind = 2;
+  bool passed = 3;
+  double weight = 4;
+  string message = 5;
+}
+

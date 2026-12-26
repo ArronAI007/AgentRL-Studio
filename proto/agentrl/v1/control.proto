@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package agentrl.v1;
+
+import "agentrl/v1/experiment.proto";
+import "agentrl/v1/rollout.proto";
+import "agentrl/v1/trajectory.proto";
+
+service ControlService {
+  rpc CreateRollout(CreateRolloutRequest) returns (CreateRolloutResponse);
+  rpc GetRollout(GetRolloutRequest) returns (Rollout);
+  rpc CancelRollout(CancelRolloutRequest) returns (Rollout);
+  rpc ClaimJob(ClaimJobRequest) returns (ClaimJobResponse);
+  rpc CompleteJob(CompleteJobRequest) returns (CompleteJobResponse);
+  rpc FailJob(FailJobRequest) returns (FailJobResponse);
+}
+
+message CreateRolloutRequest {
+  string project_id = 1;
+  string experiment_id = 2;
+  string task_version_id = 3;
+  string harness_version_id = 4;
+  string model_endpoint_id = 5;
+  string verifier_version_id = 6;
+  map<string, string> input = 7;
+}
+
+message CreateRolloutResponse {
+  Rollout rollout = 1;
+}
+
+message GetRolloutRequest {
+  string id = 1;
+}
+
+message CancelRolloutRequest {
+  string id = 1;
+}
+
+message ClaimJobRequest {
+  JobKind kind = 1;
+  string worker_id = 2;
+  int32 lease_seconds = 3;
+}
+
+message ClaimJobResponse {
+  bool claimed = 1;
+  JobLease lease = 2;
+}
+
+message JobLease {
+  string lease_id = 1;
+  string job_id = 2;
+  JobKind kind = 3;
+  string rollout_id = 4;
+  string artifact_digest = 5;
+  bytes payload_json = 6;
+  int32 attempt = 7;
+  string expires_at = 8;
+}
+
+message CompleteJobRequest {
+  JobKind kind = 1;
+  string lease_id = 2;
+  oneof result {
+    RolloutCompletion rollout = 3;
+    VerificationCompletion verification = 4;
+    TrainingCompletion training = 5;
+  }
+}
+
+message RolloutCompletion {
+  string rollout_id = 1;
+  string episode_artifact_digest = 2;
+  string raw_session_artifact_digest = 3;
+  string final_state_digest = 4;
+  int64 duration_ms = 5;
+}
+
+message VerificationCompletion {
+  string rollout_id = 1;
+  string reward_artifact_digest = 2;
+  double reward = 3;
+  bool passed = 4;
+  string episode_artifact_digest = 5;
+}
+
+message TrainingCompletion {
+  string training_run_id = 1;
+  string result_artifact_digest = 2;
+  string status = 3;
+}
+
+message CompleteJobResponse {
+  bool accepted = 1;
+}
+
+message FailJobRequest {
+  JobKind kind = 1;
+  string lease_id = 2;
+  string rollout_id = 3;
+  string code = 4;
+  string message = 5;
+  bool retryable = 6;
+}
+
+message FailJobResponse {
+  bool accepted = 1;
+}
+
+enum JobKind {
+  JOB_KIND_UNSPECIFIED = 0;
+  JOB_KIND_ROLLOUT = 1;
+  JOB_KIND_VERIFICATION = 2;
+  JOB_KIND_TRAINING = 3;
+  JOB_KIND_EVALUATION = 4;
+}

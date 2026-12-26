@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "agentrl.episode/v1",
+  "episodeId": "ep_sample_calculator",
+  "rolloutId": "rol_sample_calculator",
+  "taskId": "tsk_calculator_v1",
+  "environmentDigest": "sha256:934de14d2e8e979a835ccda7a7b043a95f8edc9991d7073a5f7b95e14d413699",
+  "harness": {
+    "id": "har_pi_local_v1",
+    "version": "1.0.0",
+    "digest": "sha256:a12b4a62eceb2b23c59f96a4944878bc08e9f1593084a11a451e22031dc67b45"
+  },
+  "policyModel": {
+    "endpointId": "mdl_local_openai_v1",
+    "provider": "openai-compatible",
+    "model": "qwen2.5-coder"
+  },
+  "calls": [],
+  "actions": [
+    {
+      "id": "tool_sample_1",
+      "kind": "tool",
+      "name": "edit",
+      "arguments": {
+        "path": "calculator.py"
+      },
+      "occurredAt": "2026-12-26T00:00:01Z"
+    }
+  ],
+  "observations": [
+    {
+      "id": "obs_sample_1",
+      "actionId": "tool_sample_1",
+      "kind": "tool_result",
+      "content": "changed calculator.py",
+      "data": {
+        "changed": true
+      },
+      "occurredAt": "2026-12-26T00:00:02Z"
+    }
+  ],
+  "signals": {},
+  "artifacts": [],
+  "finalStateDigest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+  "cost": {
+    "amount": 0,
+    "currency": "USD"
+  },
+  "timing": {
+    "wallMs": 2000,
+    "modelMs": 1200,
+    "toolMs": 800
+  },
+  "evidenceRefs": [],
+  "startedAt": "2026-12-26T00:00:00Z",
+  "completedAt": "2026-12-26T00:00:02Z"
+}

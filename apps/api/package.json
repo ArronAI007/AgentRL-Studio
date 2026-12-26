@@ -1,0 +1,31 @@
+{
+  "name": "@agentrl/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentrl/adapter-api": "workspace:*",
+    "@agentrl/auth": "workspace:*",
+    "@agentrl/config": "workspace:*",
+    "@agentrl/domain": "workspace:*",
+    "@agentrl/job-queue": "workspace:*",
+    "@fastify/cors": "^10.0.1",
+    "@aws-sdk/client-s3": "^3.712.0",
+    "drizzle-orm": "^0.36.4",
+    "fastify": "^5.2.0",
+    "pg": "^8.13.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2"
+  }
+}

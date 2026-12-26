@@ -1,0 +1,24 @@
+{
+  "name": "agentrl-studio",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "build:libs": "pnpm -r --filter './packages/*' --filter './services/harness-worker' build",
+    "dev:api": "pnpm build:libs && pnpm --filter @agentrl/api dev",
+    "dev:web": "pnpm --filter @agentrl/web dev",
+    "dev:control-worker": "pnpm build:libs && pnpm --filter @agentrl/control-worker dev",
+    "dev:pi-worker": "pnpm build:libs && pnpm --filter @agentrl/pi-worker dev",
+    "proto:generate": "buf generate",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm build:libs && pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

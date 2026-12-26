@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package agentrl.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message Rollout {
+  string id = 1;
+  string project_id = 2;
+  string experiment_id = 3;
+  string task_version_id = 4;
+  string harness_version_id = 5;
+  string model_endpoint_id = 6;
+  string verifier_version_id = 7;
+  RolloutStatus status = 8;
+  int32 attempt = 9;
+  string failure_code = 10;
+  string failure_message = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp started_at = 13;
+  google.protobuf.Timestamp completed_at = 14;
+  map<string, string> input = 15;
+}
+
+enum RolloutStatus {
+  ROLLOUT_STATUS_UNSPECIFIED = 0;
+  ROLLOUT_STATUS_QUEUED = 1;
+  ROLLOUT_STATUS_RUNNING = 2;
+  ROLLOUT_STATUS_VERIFYING = 3;
+  ROLLOUT_STATUS_SUCCEEDED = 4;
+  ROLLOUT_STATUS_FAILED = 5;
+  ROLLOUT_STATUS_CANCELLED = 6;
+}
+
