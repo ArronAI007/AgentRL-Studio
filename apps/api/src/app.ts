@@ -12,6 +12,7 @@ import { z } from "zod";
 import { ApiError } from "./errors.js";
 import type { ControlPlaneService } from "./service.js";
 import type { Stage2Service } from "./stage2.js";
+import type { Stage3Service } from "./stage3.js";
 
 const id = z.string().trim().min(1).max(200);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -218,6 +219,7 @@ const evaluationRunInput = z.object({
 export interface AppDependencies {
   service: ControlPlaneService;
   stage2: Stage2Service;
+  stage3: Stage3Service;
   queue: JobQueue;
   artifacts: ArtifactStore;
   apiToken: string;
@@ -341,6 +343,10 @@ export async function buildApp(
 
   app.get("/health", async () => ({ ok: true }));
 
+  app.get("/v1/adapters", async () => ({
+    adapters: dependencies.stage3.listAdapters(),
+  }));
+
   app.get("/v1/projects", async () => ({
     projects: await dependencies.service.listProjects(),
   }));
@@ -355,6 +361,14 @@ export async function buildApp(
       .code(201)
       .send(await dependencies.service.createEnvironment(input));
   });
+  app.get<{ Querystring: { projectId?: string } }>(
+    "/v1/environments",
+    async (request) => ({
+      environments: await dependencies.stage3.listEnvironments(
+        request.query.projectId ?? "",
+      ),
+    }),
+  );
   app.post("/v1/harnesses", async (request, reply) => {
     const input = parse(harnessInput, request.body);
     return reply.code(201).send(await dependencies.service.createHarness(input));

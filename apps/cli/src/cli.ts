@@ -22,6 +22,7 @@ type Client = Pick<
   | "getTask"
   | "getTrainingRun"
   | "importHarbor"
+  | "listAdapters"
   | "listRollouts"
   | "listTrainingRuns"
 >;
@@ -68,6 +69,10 @@ export async function runCli(
     const [group, action, ...rest] = argv;
     if (group === "health") {
       await health(env, stdout);
+      return 0;
+    }
+    if (group === "adapters") {
+      await writeJson(stdout, await client.listAdapters());
       return 0;
     }
     if (group === "harbor" && action === "import") {
@@ -684,6 +689,7 @@ function printHelp(stdout: (line: string) => void): void {
 
 Usage:
   agentrl health
+  agentrl adapters
   agentrl harbor import <path> --project <id> [--harness <id>] [--version <version>]
   agentrl experiment create --id <id> --project <id> --name <name>
   agentrl experiment compare <experiment-id> [--training-run <id>]

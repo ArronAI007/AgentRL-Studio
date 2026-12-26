@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -109,6 +110,35 @@ class TrainingWorkerTests(unittest.TestCase):
             api.completed["result"]["trainedModelEndpointId"],
             "trained-model",
         )
+        self.assertIsNone(api.failed)
+
+    def test_dispatches_isolated_framework_bridge(self) -> None:
+        class RLLMApi(FakeApi):
+            def training_context(self, training_run_id: str) -> dict[str, object]:
+                context = super().training_context(training_run_id)
+                recipe = context["trainingRun"]["recipe"]  # type: ignore[index]
+                recipe["backend"] = {
+                    "id": "rllm",
+                    "version": "0.3.0.pre",
+                    "config": {
+                        "workflowClass": "example.Workflow",
+                        "stateDirectory": directory,
+                    },
+                }
+                return context
+
+        with tempfile.TemporaryDirectory() as directory:
+            api = RLLMApi()
+            worker = TrainingWorker(
+                api,
+                "trainer-1",
+                0.1,  # type: ignore[arg-type]
+                backend_bridges={"rllm": FakeAdapter(None)},
+            )
+            self.assertTrue(worker.run_once())
+
+        self.assertEqual(api.completed["result"]["status"], "succeeded")
+        self.assertEqual(api.completed["result"]["metrics"]["model_calls"], 1.0)
         self.assertIsNone(api.failed)
 
     def test_marks_gateway_transport_failures_retryable(self) -> None:

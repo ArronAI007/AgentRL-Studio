@@ -4,7 +4,14 @@ import argparse
 import json
 from pathlib import Path
 
-from agentrl.adapters import AdapterRegistry, AgentLightningAdapter
+from agentrl.adapters import (
+    AdapterRegistry,
+    AgentLightningAdapter,
+    AReaLAdapter,
+    RLLMAdapter,
+    SkyRLAdapter,
+    VerlAdapter,
+)
 from agentrl.contracts import Episode
 from agentrl.datasets import export_episodes
 from agentrl.environments.harbor import import_harbor_environment
@@ -91,6 +98,10 @@ def main() -> None:
 
     registry = AdapterRegistry()
     registry.register(AgentLightningAdapter())
+    registry.register(RLLMAdapter())
+    registry.register(VerlAdapter())
+    registry.register(SkyRLAdapter())
+    registry.register(AReaLAdapter())
     print(json.dumps(registry.descriptors(), indent=2))
 
 

@@ -9,6 +9,7 @@ import { buildApp } from "./app.js";
 import { createDatabase } from "./db/client.js";
 import { ControlPlaneService } from "./service.js";
 import { Stage2Service } from "./stage2.js";
+import { Stage3Service } from "./stage3.js";
 
 const config = parseServerConfig();
 const { db, pool } = createDatabase(config.AGENTRL_DATABASE_URL);
@@ -32,6 +33,7 @@ if (config.AGENTRL_ARTIFACT_STORE === "s3") {
 const app = await buildApp({
   service: new ControlPlaneService(db, pool),
   stage2: new Stage2Service(db, pool, artifacts),
+  stage3: new Stage3Service(db),
   queue,
   artifacts,
   apiToken: config.AGENTRL_API_TOKEN,

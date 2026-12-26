@@ -63,6 +63,13 @@ function client() {
       verifier: { id: "ver_imported" },
       task,
     })),
+    listAdapters: vi.fn(async () => [
+      {
+        id: "agent-lightning",
+        version: "1.0.4",
+        kind: "trainer",
+      },
+    ]),
     exportDataset: vi.fn(async () => ({
       id: "dataset_1",
       version: "1.0.0",
@@ -217,5 +224,19 @@ describe("CLI", () => {
       }),
     );
     expect(JSON.parse(output[0] ?? "{}").recordCount).toBe(1);
+  });
+
+  it("prints the backend capability matrix", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+
+    const code = await runCli(["adapters"], {
+      client: fakeClient,
+      stdout: (line) => output.push(line),
+    });
+
+    expect(code).toBe(0);
+    expect(fakeClient.listAdapters).toHaveBeenCalledOnce();
+    expect(JSON.parse(output[0] ?? "{}")[0].id).toBe("agent-lightning");
   });
 });

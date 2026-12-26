@@ -70,6 +70,8 @@ export interface AdapterDescriptor {
   capabilities: Record<string, boolean>;
   available: boolean;
   reason?: string;
+  runtime?: "integrated" | "isolated-bridge" | "manifest-adapter";
+  requiresGpu?: boolean;
 }
 
 export interface AdapterCatalog {
@@ -97,6 +99,124 @@ export class InMemoryAdapterCatalog implements AdapterCatalog {
     return this.#adapters.get(id);
   }
 }
+
+export const BUILT_IN_ADAPTERS = [
+  {
+    id: "agent-lightning",
+    version: "1.0.4",
+    kind: "trainer",
+    runtime: "integrated",
+    requiresGpu: true,
+    available: true,
+    reason: "CPU integration profile is bundled; policy optimization requires CUDA",
+    capabilities: {
+      onlineRl: true,
+      offlineRl: true,
+      sft: true,
+      tokenCapture: true,
+      multiTurn: true,
+      multiNode: true,
+      asyncTraining: true,
+    },
+  },
+  {
+    id: "rllm",
+    version: "0.3.0.pre",
+    kind: "trainer",
+    runtime: "isolated-bridge",
+    requiresGpu: true,
+    available: false,
+    reason: "Requires the pinned rLLM checkout and an isolated framework bridge",
+    capabilities: {
+      onlineRl: true,
+      offlineRl: false,
+      sft: true,
+      tokenCapture: true,
+      multiTurn: true,
+      multiNode: true,
+      asyncTraining: true,
+    },
+  },
+  {
+    id: "verl",
+    version: "0.10.0",
+    kind: "trainer",
+    runtime: "isolated-bridge",
+    requiresGpu: true,
+    available: false,
+    reason: "Requires verl in an isolated CUDA/Ray training environment",
+    capabilities: {
+      onlineRl: true,
+      offlineRl: false,
+      sft: true,
+      tokenCapture: true,
+      multiTurn: true,
+      multiNode: true,
+      asyncTraining: true,
+    },
+  },
+  {
+    id: "skyrl",
+    version: "0.3.1",
+    kind: "trainer",
+    runtime: "isolated-bridge",
+    requiresGpu: true,
+    available: false,
+    reason: "Requires SkyRL Train in an isolated CUDA/Ray training environment",
+    capabilities: {
+      onlineRl: true,
+      offlineRl: false,
+      sft: false,
+      tokenCapture: true,
+      multiTurn: true,
+      multiNode: true,
+      asyncTraining: true,
+    },
+  },
+  {
+    id: "areal",
+    version: "1.0.4",
+    kind: "trainer",
+    runtime: "isolated-bridge",
+    requiresGpu: true,
+    available: false,
+    reason: "Requires AReaL in an isolated CUDA training environment",
+    capabilities: {
+      onlineRl: true,
+      offlineRl: true,
+      sft: true,
+      tokenCapture: true,
+      multiTurn: true,
+      multiNode: true,
+      asyncTraining: true,
+    },
+  },
+  {
+    id: "harbor",
+    version: "external",
+    kind: "environment",
+    runtime: "manifest-adapter",
+    available: true,
+    capabilities: {
+      manifest: true,
+      localFiles: true,
+      deterministicVerifier: true,
+    },
+  },
+  {
+    id: "nemo-gym",
+    version: "0.7.1",
+    kind: "environment",
+    runtime: "manifest-adapter",
+    available: true,
+    capabilities: {
+      manifest: true,
+      datasets: true,
+      environmentServers: true,
+      nativeRuntime: false,
+    },
+  },
+] as const satisfies readonly AdapterDescriptor[];
 
 export interface WorkerLease {
   leaseId: string;
@@ -136,4 +256,3 @@ export function versionedRef(
 ): VersionedRef {
   return { id, version, digest };
 }
-

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib.util import find_spec
 from typing import Protocol
 
 from agentrl.adapters.base import BackendUnavailable, TrainerBackend
@@ -36,12 +37,20 @@ class AgentLightningAdapter(TrainerBackend):
         sft=True,
         token_capture=True,
         multi_turn=True,
-        multi_node=False,
+        multi_node=True,
         async_training=True,
     )
 
     def __init__(self, bridge: AgentLightningBridge | None = None) -> None:
         self._bridge = bridge
+
+    def is_available(self) -> bool:
+        return find_spec("agentlightning") is not None
+
+    def availability_reason(self) -> str | None:
+        if self.is_available():
+            return None
+        return "agentlightning==1.0.4 is not installed in this isolated adapter environment"
 
     async def validate(self, recipe: TrainingRecipe) -> ValidationResult:
         return await self._available().validate(recipe)

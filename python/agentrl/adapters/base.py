@@ -21,6 +21,12 @@ class TrainerBackend(ABC):
     version: str
     capabilities: TrainingCapabilities
 
+    def is_available(self) -> bool:
+        return True
+
+    def availability_reason(self) -> str | None:
+        return None
+
     @abstractmethod
     async def validate(self, recipe: TrainingRecipe) -> ValidationResult: ...
 
@@ -61,7 +67,12 @@ class AdapterRegistry:
                     by_alias=True,
                     exclude_none=True,
                 ),
+                "available": backend.is_available(),
+                **(
+                    {"reason": backend.availability_reason()}
+                    if backend.availability_reason()
+                    else {}
+                ),
             }
             for backend in sorted(self._backends.values(), key=lambda item: item.id)
         ]
-

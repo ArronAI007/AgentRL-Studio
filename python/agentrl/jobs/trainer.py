@@ -5,9 +5,20 @@ import os
 import signal
 import socket
 import time
+from pathlib import Path
 from typing import Any
 
-from agentrl.adapters import AgentLightningAdapter, AgentLightningHttpBridge
+from agentrl.adapters import (
+    AgentLightningAdapter,
+    AgentLightningHttpBridge,
+    AReaLAdapter,
+    FrameworkAdapter,
+    FrameworkBridge,
+    RLLMAdapter,
+    SkyRLAdapter,
+    TrainerBackend,
+    VerlAdapter,
+)
 from agentrl.contracts import (
     BackendDefinition,
     TrainingRecipe,
@@ -21,10 +32,12 @@ class TrainingWorker:
         api: InternalApiClient,
         worker_id: str,
         poll_seconds: float,
+        backend_bridges: dict[str, FrameworkBridge] | None = None,
     ) -> None:
         self.api = api
         self.worker_id = worker_id
         self.poll_seconds = poll_seconds
+        self.backend_bridges = backend_bridges or {}
         self._running = True
 
     def stop(self, *_args: object) -> None:
@@ -69,8 +82,13 @@ class TrainingWorker:
             config = dict(backend["config"])
             config.setdefault(
                 "stateDirectory",
-                f"/tmp/agentrl-agent-lightning/{training_run_id}",
+                f"/tmp/agentrl-training/{training_run_id}",
             )
+            state_directory = Path(str(config["stateDirectory"]))
+            state_directory.mkdir(parents=True, exist_ok=True)
+            dataset_path = state_directory / "dataset.jsonl"
+            dataset_path.write_bytes(dataset_bytes)
+            config.setdefault("datasetPath", str(dataset_path))
             recipe = TrainingRecipe(
                 schema_version="agentrl.training-recipe/v1",
                 training_run_id=training_run_id,
@@ -84,12 +102,7 @@ class TrainingWorker:
                 ),
                 hyperparameters=recipe_payload.get("hyperparameters", {}),
             )
-            if backend["id"] != "agent-lightning":
-                raise ValueError(f"Unsupported trainer backend: {backend['id']}")
-
-            adapter = AgentLightningAdapter(
-                bridge=AgentLightningHttpBridge(records),
-            )
+            adapter = self._adapter_for(backend["id"], records)
             validation = self._run(adapter.validate(recipe))
             if not validation.valid:
                 raise ValueError(
@@ -142,11 +155,27 @@ class TrainingWorker:
         except Exception as error:
             self.api.fail(
                 lease,
-                code="agent_lightning_run_failed",
+                code="training_backend_failed",
                 message=str(error),
                 retryable=_is_retryable_error(error),
             )
         return True
+
+    def _adapter_for(self, backend_id: str, records: list[dict[str, Any]]) -> TrainerBackend:
+        if backend_id == "agent-lightning":
+            return AgentLightningAdapter(
+                bridge=AgentLightningHttpBridge(records),
+            )
+        adapters: dict[str, type[FrameworkAdapter]] = {
+            "rllm": RLLMAdapter,
+            "verl": VerlAdapter,
+            "skyrl": SkyRLAdapter,
+            "areal": AReaLAdapter,
+        }
+        adapter_type = adapters.get(backend_id)
+        if adapter_type is None:
+            raise ValueError(f"Unsupported trainer backend: {backend_id}")
+        return adapter_type(self.backend_bridges.get(backend_id))
 
     @staticmethod
     def _run(awaitable: Any) -> Any:

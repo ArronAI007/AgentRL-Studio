@@ -15,6 +15,15 @@ dependencies = [
 agent-lightning = [
   "agentlightning==1.0.4"
 ]
+verl = [
+  "verl==0.10.0"
+]
+skyrl = [
+  "skyrl-train==0.3.1"
+]
+areal = [
+  "areal==1.0.4"
+]
 dev = [
   "pytest>=8.3",
   "pytest-cov>=6.0",

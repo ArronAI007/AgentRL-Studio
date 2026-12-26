@@ -172,6 +172,13 @@ export class AgentRLClient {
     return response.experiments;
   }
 
+  async listAdapters(): Promise<Array<Record<string, unknown>>> {
+    const response = await this.#request<{
+      adapters: Array<Record<string, unknown>>;
+    }>("/v1/adapters");
+    return response.adapters;
+  }
+
   async importHarbor(input: HarborImportInput): Promise<HarborImportResult> {
     return this.#request("/v1/harbor/import", {
       method: "POST",
