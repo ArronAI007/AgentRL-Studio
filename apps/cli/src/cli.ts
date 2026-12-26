@@ -6,6 +6,10 @@ import {
   discoverHarborEnvironment,
   type DiscoveredHarborEnvironment,
 } from "./harbor.js";
+import {
+  discoverNemoGymEnvironment,
+  type DiscoveredNemoGymEnvironment,
+} from "./nemo-gym.js";
 
 type Client = Pick<
   AgentRLClient,
@@ -13,6 +17,7 @@ type Client = Pick<
   | "createRollout"
   | "cancelRollout"
   | "compareExperiment"
+  | "createEnvironment"
   | "createEvaluationRun"
   | "createTrainingRun"
   | "exportDataset"
@@ -23,6 +28,7 @@ type Client = Pick<
   | "getTrainingRun"
   | "importHarbor"
   | "listAdapters"
+  | "listEnvironments"
   | "listRollouts"
   | "listTrainingRuns"
 >;
@@ -37,6 +43,9 @@ export interface CliDependencies {
   discoverHarbor?: (
     options: Parameters<typeof discoverHarborEnvironment>[0],
   ) => Promise<DiscoveredHarborEnvironment>;
+  discoverNemoGym?: (
+    options: Parameters<typeof discoverNemoGymEnvironment>[0],
+  ) => Promise<DiscoveredNemoGymEnvironment>;
 }
 
 export async function runCli(
@@ -83,6 +92,17 @@ export async function runCli(
         stdout,
         discoverHarbor:
           dependencies.discoverHarbor ?? discoverHarborEnvironment,
+      });
+      return 0;
+    }
+    if (group === "nemo-gym" && action === "import") {
+      await nemoGymImport(rest, {
+        client,
+        env,
+        cwd,
+        stdout,
+        discoverNemoGym:
+          dependencies.discoverNemoGym ?? discoverNemoGymEnvironment,
       });
       return 0;
     }
@@ -213,6 +233,72 @@ async function harborImport(
     spec: environment.spec,
   });
   await writeJson(context.stdout, result);
+}
+
+async function nemoGymImport(
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    cwd: string;
+    stdout: (line: string) => void;
+    discoverNemoGym: (
+      options: Parameters<typeof discoverNemoGymEnvironment>[0],
+    ) => Promise<DiscoveredNemoGymEnvironment>;
+  },
+): Promise<void> {
+  const parsed = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      project: { type: "string" },
+      version: { type: "string" },
+      "environment-id": { type: "string" },
+      "created-by": { type: "string" },
+      source: { type: "string" },
+      python: { type: "string" },
+    },
+  });
+  const inputPath = parsed.positionals[0];
+  if (!inputPath) {
+    throw new CliError("Usage: agentrl nemo-gym import <path> --project <id>");
+  }
+  const projectId = parsed.values.project;
+  if (!projectId) {
+    throw new CliError("--project is required");
+  }
+  const createdBy =
+    parsed.values["created-by"] ??
+    context.env.AGENTRL_ACTOR ??
+    context.env.USER ??
+    "local";
+  const environment = await context.discoverNemoGym({
+    path: inputPath,
+    projectId,
+    createdBy,
+    pythonExecutable:
+      parsed.values.python ?? context.env.AGENTRL_PYTHON ?? "python3",
+    cwd: context.cwd,
+    env: context.env,
+    ...(parsed.values.version ? { version: parsed.values.version } : {}),
+    ...(parsed.values["environment-id"]
+      ? { environmentId: parsed.values["environment-id"] }
+      : {}),
+    ...(parsed.values.source ? { source: parsed.values.source } : {}),
+  });
+
+  await writeJson(
+    context.stdout,
+    await context.client.createEnvironment({
+      id: environment.id,
+      projectId: environment.projectId,
+      version: environment.version,
+      provider: environment.provider,
+      source: environment.source,
+      spec: environment.spec,
+      createdBy: environment.createdBy,
+    }),
+  );
 }
 
 async function experimentCreate(
@@ -691,6 +777,7 @@ Usage:
   agentrl health
   agentrl adapters
   agentrl harbor import <path> --project <id> [--harness <id>] [--version <version>]
+  agentrl nemo-gym import <path> --project <id> [--version <version>]
   agentrl experiment create --id <id> --project <id> --name <name>
   agentrl experiment compare <experiment-id> [--training-run <id>]
   agentrl dataset export --id <id> --project <id> [--experiment <id>]

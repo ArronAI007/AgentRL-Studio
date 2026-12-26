@@ -1,0 +1,32 @@
+name: calculator
+version: 0.1.0
+kind: environment
+integration_profile: custom-gym-verifier
+domain: math
+description: Reproducible calculator environment imported from a NeMo Gym manifest
+modality:
+  - text
+capabilities:
+  - reasoning
+  - reasoning/quantitative_reasoning
+domains:
+  - mathematics
+requirements:
+  gpu: false
+  network: no-network
+reward:
+  range:
+    - 0.0
+    - 1.0
+  higher_is_better: true
+determinism: seeded
+resources_server: calculator
+agent_server: simple_agent
+model_server: policy_model
+datasets:
+  - name: calculator
+    type: train
+    jsonl_fpath: datasets/train.jsonl
+    prompt_config: prompts/default.yaml
+    num_repeats: 1
+lifecycle: active

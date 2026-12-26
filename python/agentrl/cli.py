@@ -15,6 +15,7 @@ from agentrl.adapters import (
 from agentrl.contracts import Episode
 from agentrl.datasets import export_episodes
 from agentrl.environments.harbor import import_harbor_environment
+from agentrl.environments.nemo_gym import import_nemo_gym_environment
 
 
 def main() -> None:
@@ -38,6 +39,14 @@ def main() -> None:
     harbor.add_argument("--created-by", required=True)
     harbor.add_argument("--source")
     harbor.add_argument("--output", type=Path)
+
+    nemo_gym = subcommands.add_parser("inspect-nemo-gym")
+    nemo_gym.add_argument("path", type=Path)
+    nemo_gym.add_argument("--project-id", required=True)
+    nemo_gym.add_argument("--id", dest="environment_id")
+    nemo_gym.add_argument("--version")
+    nemo_gym.add_argument("--created-by", required=True)
+    nemo_gym.add_argument("--source")
 
     arguments = parser.parse_args()
     if arguments.command == "validate-episode":
@@ -94,6 +103,23 @@ def main() -> None:
             arguments.output.write_text(rendered + "\n", encoding="utf-8")
         else:
             print(rendered)
+        return
+
+    if arguments.command == "inspect-nemo-gym":
+        environment = import_nemo_gym_environment(
+            arguments.path,
+            project_id=arguments.project_id,
+            environment_id=arguments.environment_id,
+            version=arguments.version,
+            created_by=arguments.created_by,
+            source=arguments.source,
+        )
+        print(
+            json.dumps(
+                environment.model_dump(mode="json", by_alias=True),
+                indent=2,
+            )
+        )
         return
 
     registry = AdapterRegistry()

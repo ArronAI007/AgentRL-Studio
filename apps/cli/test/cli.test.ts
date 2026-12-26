@@ -70,6 +70,12 @@ function client() {
         kind: "trainer",
       },
     ]),
+    createEnvironment: vi.fn(async (input: { id: string }) => ({
+      ...input,
+      digest: `sha256:${"9".repeat(64)}`,
+      createdAt: new Date(0).toISOString(),
+    })),
+    listEnvironments: vi.fn(async () => []),
     exportDataset: vi.fn(async () => ({
       id: "dataset_1",
       version: "1.0.0",
@@ -238,5 +244,43 @@ describe("CLI", () => {
     expect(code).toBe(0);
     expect(fakeClient.listAdapters).toHaveBeenCalledOnce();
     expect(JSON.parse(output[0] ?? "{}")[0].id).toBe("agent-lightning");
+  });
+
+  it("imports a NeMo Gym environment manifest", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+    const code = await runCli(
+      [
+        "nemo-gym",
+        "import",
+        "examples/nemo-gym/calculator",
+        "--project",
+        "prj_local",
+      ],
+      {
+        client: fakeClient,
+        stdout: (line) => output.push(line),
+        discoverNemoGym: vi.fn(async () => ({
+          id: "env_nemo_gym_calculator_0_1_0",
+          version: "0.1.0",
+          digest: `sha256:${"9".repeat(64)}`,
+          projectId: "prj_local",
+          provider: "nemo_gym" as const,
+          source: "examples/nemo-gym/calculator",
+          spec: { datasets: [] },
+          createdBy: "operator",
+        })),
+      },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.createEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "env_nemo_gym_calculator_0_1_0",
+        provider: "nemo_gym",
+        version: "0.1.0",
+      }),
+    );
+    expect(JSON.parse(output[0] ?? "{}").provider).toBe("nemo_gym");
   });
 });

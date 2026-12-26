@@ -1,6 +1,7 @@
 import type {
   ArtifactReceipt,
   DatasetVersion,
+  EnvironmentVersion,
   EvaluationRun,
   Rollout,
   TaskSpec,
@@ -48,6 +49,16 @@ export interface CreateExperimentInput {
   projectId: string;
   name: string;
   description: string;
+  createdBy: string;
+}
+
+export interface CreateEnvironmentInput {
+  id: string;
+  projectId: string;
+  version: string;
+  provider: EnvironmentVersion["provider"];
+  source: string;
+  spec: Record<string, unknown>;
   createdBy: string;
 }
 
@@ -177,6 +188,25 @@ export class AgentRLClient {
       adapters: Array<Record<string, unknown>>;
     }>("/v1/adapters");
     return response.adapters;
+  }
+
+  async createEnvironment(
+    input: CreateEnvironmentInput,
+  ): Promise<EnvironmentVersion> {
+    return this.#request("/v1/environments", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async listEnvironments(projectId = ""): Promise<EnvironmentVersion[]> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{
+      environments: EnvironmentVersion[];
+    }>(`/v1/environments${query}`);
+    return response.environments;
   }
 
   async importHarbor(input: HarborImportInput): Promise<HarborImportResult> {
