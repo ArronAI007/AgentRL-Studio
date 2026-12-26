@@ -11,6 +11,7 @@ import Fastify, {
 import { z } from "zod";
 import { ApiError } from "./errors.js";
 import type { ControlPlaneService } from "./service.js";
+import type { Stage2Service } from "./stage2.js";
 
 const id = z.string().trim().min(1).max(200);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
@@ -169,13 +170,54 @@ const failureInput = z.object({
   kind: workerKind,
   leaseId: id,
   rolloutId: id.optional(),
+  trainingRunId: id.optional(),
   code: id,
   message: z.string().min(1),
   retryable: z.boolean(),
 });
 
+const exportDatasetInput = z.object({
+  id,
+  version: id,
+  projectId: id,
+  experimentId: id.optional(),
+  rolloutIds: z.array(id).optional(),
+  format: z.literal("jsonl").default("jsonl"),
+  metadata: jsonObject.default({}),
+  createdBy: id,
+});
+
+const trainingRunInput = z.object({
+  id,
+  projectId: id,
+  experimentId: id,
+  datasetVersionId: id,
+  baseModelEndpointId: id,
+  trainedModelEndpointId: id.optional(),
+  backend: z.object({
+    id,
+    version: id,
+    config: jsonObject,
+  }),
+  hyperparameters: jsonObject.default({}),
+  createdBy: id,
+});
+
+const evaluationRunInput = z.object({
+  id,
+  projectId: id,
+  experimentId: id,
+  trainingRunId: id.optional(),
+  stage: z.enum(["before", "after"]),
+  modelEndpointId: id,
+  taskVersionIds: z.array(id).min(1),
+  input: jsonObject.default({}),
+  createdBy: id,
+});
+
 export interface AppDependencies {
   service: ControlPlaneService;
+  stage2: Stage2Service;
   queue: JobQueue;
   artifacts: ArtifactStore;
   apiToken: string;
@@ -358,6 +400,29 @@ export async function buildApp(
     const input = parse(harborImportInput, request.body);
     return reply.code(201).send(await dependencies.service.importHarbor(input));
   });
+
+  app.get<{ Querystring: { projectId?: string } }>(
+    "/v1/datasets",
+    async (request) => ({
+      datasets: await dependencies.stage2.listDatasets(
+        request.query.projectId ?? "",
+      ),
+    }),
+  );
+  app.post("/v1/datasets", async (request, reply) => {
+    const input = parse(exportDatasetInput, request.body);
+    const { experimentId, rolloutIds, ...rest } = input;
+    return reply.code(201).send(
+      await dependencies.stage2.exportDataset({
+        ...rest,
+        ...(experimentId ? { experimentId } : {}),
+        ...(rolloutIds ? { rolloutIds } : {}),
+      }),
+    );
+  });
+  app.get<{ Params: { id: string } }>("/v1/datasets/:id", async (request) => {
+    return dependencies.stage2.getDataset(request.params.id);
+  });
   app.get<{ Params: { id: string } }>("/v1/tasks/:id", async (request) => {
     return dependencies.service.getTask(request.params.id);
   });
@@ -375,6 +440,53 @@ export async function buildApp(
     return reply
       .code(201)
       .send(await dependencies.service.createExperiment(input));
+  });
+
+  app.get<{ Querystring: { projectId?: string } }>(
+    "/v1/training-runs",
+    async (request) => ({
+      trainingRuns: await dependencies.stage2.listTrainingRuns(
+        request.query.projectId ?? "",
+      ),
+    }),
+  );
+  app.post("/v1/training-runs", async (request, reply) => {
+    const input = parse(trainingRunInput, request.body);
+    const { trainedModelEndpointId, ...rest } = input;
+    return reply.code(201).send(
+      await dependencies.stage2.createTrainingRun({
+        ...rest,
+        ...(trainedModelEndpointId ? { trainedModelEndpointId } : {}),
+      }),
+    );
+  });
+  app.get<{ Params: { id: string } }>(
+    "/v1/training-runs/:id",
+    async (request) => dependencies.stage2.getTrainingRun(request.params.id),
+  );
+
+  app.post("/v1/evaluations", async (request, reply) => {
+    const input = parse(evaluationRunInput, request.body);
+    const { trainingRunId, ...rest } = input;
+    return reply.code(201).send(
+      await dependencies.stage2.createEvaluationRun({
+        ...rest,
+        ...(trainingRunId ? { trainingRunId } : {}),
+      }),
+    );
+  });
+  app.get<{ Params: { id: string } }>(
+    "/v1/evaluations/:id",
+    async (request) => dependencies.stage2.getEvaluationRun(request.params.id),
+  );
+  app.get<{
+    Params: { id: string };
+    Querystring: { trainingRunId?: string };
+  }>("/v1/experiments/:id/comparison", async (request) => {
+    return dependencies.stage2.compareExperiment(
+      request.params.id,
+      request.query.trainingRunId,
+    );
   });
 
   app.get<{ Querystring: { projectId?: string } }>(
@@ -544,6 +656,21 @@ export async function buildApp(
         await dependencies.queue.complete(lease, { rejected: "stale job" });
         return { lease: null };
       }
+    } else if (lease.kind === "training") {
+      const trainingRunId =
+        typeof lease.payload.trainingRunId === "string"
+          ? lease.payload.trainingRunId
+          : "";
+      if (
+        !trainingRunId ||
+        !(await dependencies.stage2.markTrainingRunning(
+          trainingRunId,
+          input.leaseSeconds,
+        ))
+      ) {
+        await dependencies.queue.complete(lease, { rejected: "stale job" });
+        return { lease: null };
+      }
     }
 
     return { lease };
@@ -628,6 +755,25 @@ export async function buildApp(
         reward: requiredNumber(result, "reward"),
         passed: requiredBoolean(result, "passed"),
       });
+    } else if (input.kind === "training") {
+      const trainingRunId = requiredString(result, "trainingRunId");
+      await dependencies.stage2.completeTrainingRun(trainingRunId, {
+        status: requiredTrainingStatus(result, "status"),
+        metrics: requiredMetrics(result, "metrics"),
+        progress: requiredNumber(result, "progress"),
+        ...(typeof result.message === "string"
+          ? { message: result.message }
+          : {}),
+        ...(typeof result.resultArtifactDigest === "string"
+          ? { resultArtifactDigest: result.resultArtifactDigest }
+          : {}),
+        ...(typeof result.trainedModelEndpointId === "string"
+          ? { trainedModelEndpointId: result.trainedModelEndpointId }
+          : {}),
+        ...(typeof result.externalJobId === "string"
+          ? { externalJobId: result.externalJobId }
+          : {}),
+      });
     }
 
     await dependencies.queue.complete(lease, result);
@@ -644,6 +790,20 @@ export async function buildApp(
       });
     } else if (input.kind === "verification" && input.rolloutId) {
       await dependencies.service.failVerification(input.rolloutId, {
+        code: input.code,
+        message: input.message,
+        retryable: input.retryable,
+      });
+    } else if (input.kind === "training") {
+      if (!input.trainingRunId) {
+        throw new ApiError(
+          400,
+          "invalid_failure",
+          "trainingRunId is required for training failures",
+        );
+      }
+      const trainingRunId = input.trainingRunId;
+      await dependencies.stage2.failTrainingRun(trainingRunId, {
         code: input.code,
         message: input.message,
         retryable: input.retryable,
@@ -669,6 +829,7 @@ export async function buildApp(
         kind: workerKind,
         leaseId: id,
         rolloutId: id.optional(),
+        trainingRunId: id.optional(),
         leaseSeconds: z.number().int().min(30).max(3600).default(900),
       }),
       request.body,
@@ -676,6 +837,12 @@ export async function buildApp(
     if (input.rolloutId) {
       await dependencies.service.renewLease(
         input.rolloutId,
+        input.leaseSeconds,
+      );
+    }
+    if (input.trainingRunId) {
+      await dependencies.stage2.renewTrainingLease(
+        input.trainingRunId,
         input.leaseSeconds,
       );
     }
@@ -692,12 +859,19 @@ export async function buildApp(
 
   app.post("/v1/internal/recovery/run", async () => ({
     recovered: await dependencies.service.recoverExpiredLeases(),
+    trainingRecovered:
+      await dependencies.stage2.recoverExpiredTrainingLeases(),
   }));
 
   app.get<{ Params: { id: string } }>(
     "/v1/internal/rollouts/:id/execution",
     async (request) =>
       dependencies.service.getExecutionContext(request.params.id),
+  );
+  app.get<{ Params: { id: string } }>(
+    "/v1/internal/training-runs/:id/execution",
+    async (request) =>
+      dependencies.stage2.trainingExecutionContext(request.params.id),
   );
   app.get<{ Params: { id: string } }>(
     "/v1/internal/rollouts/:id/reward",
@@ -770,6 +944,39 @@ function requiredBoolean(
     throw new ApiError(400, "invalid_result", `${key} must be a boolean`);
   }
   return value;
+}
+
+function requiredTrainingStatus(
+  record: Record<string, unknown>,
+  key: string,
+): "succeeded" | "failed" | "cancelled" {
+  const value = requiredString(record, key);
+  if (!["succeeded", "failed", "cancelled"].includes(value)) {
+    throw new ApiError(400, "invalid_result", `${key} is not a terminal status`);
+  }
+  return value as "succeeded" | "failed" | "cancelled";
+}
+
+function requiredMetrics(
+  record: Record<string, unknown>,
+  key: string,
+): Record<string, number> {
+  const value = record[key];
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ApiError(400, "invalid_result", `${key} must be an object`);
+  }
+  const metrics: Record<string, number> = {};
+  for (const [name, metric] of Object.entries(value)) {
+    if (typeof metric !== "number" || !Number.isFinite(metric)) {
+      throw new ApiError(
+        400,
+        "invalid_result",
+        `${key}.${name} must be a finite number`,
+      );
+    }
+    metrics[name] = metric;
+  }
+  return metrics;
 }
 
 function randomId(): string {

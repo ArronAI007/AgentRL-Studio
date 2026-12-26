@@ -50,6 +50,13 @@ class InternalApiClient:
             f"/v1/internal/rollouts/{urllib.parse.quote(rollout_id)}/reward",
         )
 
+    def training_context(self, training_run_id: str) -> dict[str, Any]:
+        return self._json(
+            "GET",
+            "/v1/internal/training-runs/"
+            f"{urllib.parse.quote(training_run_id)}/execution",
+        )
+
     def upload_artifact(self, content: bytes, media_type: str) -> dict[str, Any]:
         from agentrl.digest import sha256_digest
 
@@ -111,6 +118,11 @@ class InternalApiClient:
         }
         if lease.get("rolloutId"):
             payload["rolloutId"] = lease["rolloutId"]
+        training_run_id = lease.get("trainingRunId") or lease.get("payload", {}).get(
+            "trainingRunId"
+        )
+        if training_run_id:
+            payload["trainingRunId"] = training_run_id
         self._json("POST", "/v1/internal/jobs/fail", payload)
 
     def heartbeat(self, lease: dict[str, Any]) -> None:
@@ -121,6 +133,11 @@ class InternalApiClient:
         }
         if lease.get("rolloutId"):
             payload["rolloutId"] = lease["rolloutId"]
+        training_run_id = lease.get("trainingRunId") or lease.get("payload", {}).get(
+            "trainingRunId"
+        )
+        if training_run_id:
+            payload["trainingRunId"] = training_run_id
         self._json(
             "POST",
             "/v1/internal/jobs/heartbeat",

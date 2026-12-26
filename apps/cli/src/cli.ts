@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { EvaluationRun, TrainingRun } from "@agentrl/domain";
 import { AgentRLClient } from "@agentrl/sdk";
 import {
   deriveHarborResourceIds,
@@ -11,10 +12,18 @@ type Client = Pick<
   | "createExperiment"
   | "createRollout"
   | "cancelRollout"
+  | "compareExperiment"
+  | "createEvaluationRun"
+  | "createTrainingRun"
+  | "exportDataset"
+  | "getDataset"
+  | "getEvaluationRun"
   | "getRollout"
   | "getTask"
+  | "getTrainingRun"
   | "importHarbor"
   | "listRollouts"
+  | "listTrainingRuns"
 >;
 
 export interface CliDependencies {
@@ -82,6 +91,22 @@ export async function runCli(
         env,
         stdout,
       });
+      return 0;
+    }
+    if (group === "experiment" && action === "compare") {
+      await experimentCompare(rest, { client, stdout });
+      return 0;
+    }
+    if (group === "dataset") {
+      await datasetCommand(action, rest, { client, env, stdout });
+      return 0;
+    }
+    if (group === "training") {
+      await trainingCommand(action, rest, { client, env, stdout, sleep });
+      return 0;
+    }
+    if (group === "evaluation") {
+      await evaluationCommand(action, rest, { client, env, stdout, sleep });
       return 0;
     }
     throw new CliError(`Unknown command: ${argv.join(" ")}`);
@@ -221,6 +246,298 @@ async function experimentCreate(
       createdBy,
     }),
   );
+}
+
+async function experimentCompare(
+  args: string[],
+  context: {
+    client: Client;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  const experimentId = args[0];
+  if (!experimentId || experimentId.startsWith("-")) {
+    throw new CliError("Usage: agentrl experiment compare <experiment-id> [--training-run <id>]");
+  }
+  const parsed = parseArgs({
+    args: args.slice(1),
+    options: { "training-run": { type: "string" } },
+  });
+  await writeJson(
+    context.stdout,
+    await context.client.compareExperiment(
+      experimentId,
+      parsed.values["training-run"],
+    ),
+  );
+}
+
+async function datasetCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  if (action === "get") {
+    const id = args[0];
+    if (!id || id.startsWith("-")) {
+      throw new CliError("Usage: agentrl dataset get <dataset-id>");
+    }
+    await writeJson(context.stdout, await context.client.getDataset(id));
+    return;
+  }
+  if (action !== "export") {
+    throw new CliError("Usage: agentrl dataset <export|get>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      id: { type: "string" },
+      version: { type: "string", default: "1.0.0" },
+      project: { type: "string" },
+      experiment: { type: "string" },
+      rollouts: { type: "string" },
+      metadata: { type: "string", default: "{}" },
+      "created-by": { type: "string" },
+    },
+  });
+  const id = requiredOption(parsed.values.id, "--id");
+  const projectId = requiredOption(parsed.values.project, "--project");
+  const rolloutIds = parsed.values.rollouts
+    ?.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  await writeJson(
+    context.stdout,
+    await context.client.exportDataset({
+      id,
+      version: parsed.values.version,
+      projectId,
+      ...(parsed.values.experiment
+        ? { experimentId: parsed.values.experiment }
+        : {}),
+      ...(rolloutIds?.length ? { rolloutIds } : {}),
+      format: "jsonl",
+      metadata: parseJsonObject(parsed.values.metadata, "--metadata"),
+      createdBy:
+        parsed.values["created-by"] ??
+        context.env.AGENTRL_ACTOR ??
+        context.env.USER ??
+        "local",
+    }),
+  );
+}
+
+async function trainingCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+    sleep: (milliseconds: number) => Promise<void>;
+  },
+): Promise<void> {
+  if (action === "list") {
+    const parsed = parseArgs({
+      args,
+      options: { project: { type: "string" } },
+    });
+    await writeJson(
+      context.stdout,
+      await context.client.listTrainingRuns(parsed.values.project ?? ""),
+    );
+    return;
+  }
+  if (action === "get" || action === "watch") {
+    const id = args[0];
+    if (!id || id.startsWith("-")) {
+      throw new CliError(`Usage: agentrl training ${action} <training-run-id>`);
+    }
+    if (action === "watch") {
+      await watchObject<TrainingRun>(id, context, (value) => value.status, [
+        "succeeded",
+        "failed",
+        "cancelled",
+      ], context.client.getTrainingRun.bind(context.client));
+      return;
+    }
+    await writeJson(context.stdout, await context.client.getTrainingRun(id));
+    return;
+  }
+  if (action !== "create") {
+    throw new CliError("Usage: agentrl training <create|list|get|watch>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      id: { type: "string" },
+      project: { type: "string" },
+      experiment: { type: "string" },
+      dataset: { type: "string" },
+      "base-model": { type: "string" },
+      "trained-model": { type: "string" },
+      backend: { type: "string", default: "agent-lightning" },
+      "backend-version": { type: "string", default: "1.0.4" },
+      "backend-config": { type: "string", default: "{}" },
+      hyperparameters: { type: "string", default: "{}" },
+      "created-by": { type: "string" },
+    },
+  });
+  const id = requiredOption(parsed.values.id, "--id");
+  await writeJson(
+    context.stdout,
+    await context.client.createTrainingRun({
+      id,
+      projectId: requiredOption(parsed.values.project, "--project"),
+      experimentId: requiredOption(parsed.values.experiment, "--experiment"),
+      datasetVersionId: requiredOption(parsed.values.dataset, "--dataset"),
+      baseModelEndpointId: requiredOption(
+        parsed.values["base-model"],
+        "--base-model",
+      ),
+      ...(parsed.values["trained-model"]
+        ? { trainedModelEndpointId: parsed.values["trained-model"] }
+        : {}),
+      backend: {
+        id: parsed.values.backend,
+        version: parsed.values["backend-version"],
+        config: parseJsonObject(
+          parsed.values["backend-config"],
+          "--backend-config",
+        ),
+      },
+      hyperparameters: parseJsonObject(
+        parsed.values.hyperparameters,
+        "--hyperparameters",
+      ),
+      createdBy:
+        parsed.values["created-by"] ??
+        context.env.AGENTRL_ACTOR ??
+        context.env.USER ??
+        "local",
+    }),
+  );
+}
+
+async function evaluationCommand(
+  action: string | undefined,
+  args: string[],
+  context: {
+    client: Client;
+    env: NodeJS.ProcessEnv;
+    stdout: (line: string) => void;
+    sleep: (milliseconds: number) => Promise<void>;
+  },
+): Promise<void> {
+  if (action === "get" || action === "watch") {
+    const id = args[0];
+    if (!id || id.startsWith("-")) {
+      throw new CliError(`Usage: agentrl evaluation ${action} <evaluation-run-id>`);
+    }
+    if (action === "watch") {
+      await watchObject<EvaluationRun>(id, context, (value) => value.status, [
+        "succeeded",
+        "failed",
+        "cancelled",
+      ], context.client.getEvaluationRun.bind(context.client));
+      return;
+    }
+    await writeJson(context.stdout, await context.client.getEvaluationRun(id));
+    return;
+  }
+  if (action !== "create") {
+    throw new CliError("Usage: agentrl evaluation <create|get|watch>");
+  }
+  const parsed = parseArgs({
+    args,
+    options: {
+      id: { type: "string" },
+      project: { type: "string" },
+      experiment: { type: "string" },
+      "training-run": { type: "string" },
+      stage: { type: "string" },
+      model: { type: "string" },
+      tasks: { type: "string" },
+      input: { type: "string", default: "{}" },
+      "created-by": { type: "string" },
+    },
+  });
+  const stage = requiredOption(parsed.values.stage, "--stage");
+  if (stage !== "before" && stage !== "after") {
+    throw new CliError("--stage must be before or after");
+  }
+  const taskVersionIds = requiredOption(parsed.values.tasks, "--tasks")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  await writeJson(
+    context.stdout,
+    await context.client.createEvaluationRun({
+      id: requiredOption(parsed.values.id, "--id"),
+      projectId: requiredOption(parsed.values.project, "--project"),
+      experimentId: requiredOption(parsed.values.experiment, "--experiment"),
+      ...(parsed.values["training-run"]
+        ? { trainingRunId: parsed.values["training-run"] }
+        : {}),
+      stage,
+      modelEndpointId: requiredOption(parsed.values.model, "--model"),
+      taskVersionIds,
+      input: parseJsonObject(parsed.values.input, "--input"),
+      createdBy:
+        parsed.values["created-by"] ??
+        context.env.AGENTRL_ACTOR ??
+        context.env.USER ??
+        "local",
+    }),
+  );
+}
+
+async function watchObject<T>(
+  id: string,
+  context: {
+    stdout: (line: string) => void;
+    sleep: (milliseconds: number) => Promise<void>;
+  },
+  statusOf: (value: T) => string,
+  terminal: string[],
+  load: (id: string) => Promise<T>,
+): Promise<void> {
+  let previous = "";
+  while (true) {
+    const value = await load(id);
+    const status = statusOf(value);
+    if (status !== previous) {
+      await writeJson(context.stdout, value);
+      previous = status;
+    }
+    if (terminal.includes(status)) {
+      return;
+    }
+    await context.sleep(1000);
+  }
+}
+
+function parseJsonObject(
+  value: string,
+  option: string,
+): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("must be a JSON object");
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    throw new CliError(
+      `${option} is invalid JSON object: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
 }
 
 async function rolloutCommand(
@@ -369,6 +686,15 @@ Usage:
   agentrl health
   agentrl harbor import <path> --project <id> [--harness <id>] [--version <version>]
   agentrl experiment create --id <id> --project <id> --name <name>
+  agentrl experiment compare <experiment-id> [--training-run <id>]
+  agentrl dataset export --id <id> --project <id> [--experiment <id>]
+  agentrl dataset get <dataset-id>
+  agentrl training create --id <id> --project <id> --experiment <id>
+    --dataset <id> --base-model <id> --backend-config <json>
+  agentrl training list|get|watch
+  agentrl evaluation create --id <id> --project <id> --experiment <id>
+    --stage before|after --model <id> --tasks <id,id>
+  agentrl evaluation get|watch
   agentrl rollout create --task <id> --experiment <id> --model <id> [--input <json>]
   agentrl rollout list [--project <id>]
   agentrl rollout get <rollout-id>

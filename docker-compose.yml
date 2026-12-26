@@ -40,6 +40,7 @@ services:
       retries: 20
 
   migrate:
+    image: agentrl-studio-api:local
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -66,6 +67,7 @@ services:
     restart: "no"
 
   api:
+    image: agentrl-studio-api:local
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -140,6 +142,66 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+
+  agent-lightning:
+    profiles: ["agent-lightning"]
+    image: agentrl-studio-agent-lightning:local
+    build:
+      context: .
+      dockerfile: services/agent-lightning/Dockerfile
+    environment:
+      AGL_KEY: ${AGL_KEY:-agentrl-local-agl-key}
+      AGL_MODEL_NAME: ${AGL_MODEL_NAME:-qwen2.5-coder}
+    ports:
+      - "127.0.0.1:${AGENTRL_AGENT_LIGHTNING_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=8)"
+      interval: 3s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  agent-lightning-controller:
+    profiles: ["agent-lightning"]
+    image: agentrl-studio-agent-lightning:local
+    command:
+      - python
+      - -m
+      - agentlightning.controller
+      - --config-path
+      - /app/config
+      - --config-name
+      - controller
+    environment:
+      AGL_KEY: ${AGL_KEY:-agentrl-local-agl-key}
+    depends_on:
+      agent-lightning:
+        condition: service_healthy
+    restart: unless-stopped
+
+  training-worker:
+    profiles: ["agent-lightning"]
+    build:
+      context: .
+      dockerfile: services/agent-lightning-worker/Dockerfile
+    environment:
+      AGENTRL_API_URL: http://api:4000
+      AGENTRL_INTERNAL_TOKEN: ${AGENTRL_INTERNAL_TOKEN:-agentrl-local-internal-token}
+      AGENTRL_WORKER_ID: training-compose
+      AGENTRL_WORKER_POLL_MS: 500
+      AGL_KEY: ${AGL_KEY:-agentrl-local-agl-key}
+    depends_on:
+      api:
+        condition: service_healthy
+      agent-lightning-controller:
+        condition: service_started
     restart: unless-stopped
 
   web:

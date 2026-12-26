@@ -16,6 +16,37 @@ class Handler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(length) or b"{}")
         messages = payload.get("messages", [])
         has_tool_result = any(message.get("role") == "tool" for message in messages)
+        if not payload.get("stream", False):
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(
+                json.dumps(
+                    {
+                        "id": "chatcmpl-agentrl-mock",
+                        "object": "chat.completion",
+                        "created": int(time.time()),
+                        "model": payload.get("model", "qwen2.5-coder"),
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "AgentRL mock response.",
+                                },
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {
+                            "prompt_tokens": 40,
+                            "completion_tokens": 8,
+                            "total_tokens": 48,
+                        },
+                    }
+                ).encode()
+            )
+            return
+
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("cache-control", "no-cache")
@@ -138,4 +169,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

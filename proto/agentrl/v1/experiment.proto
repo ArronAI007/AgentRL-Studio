@@ -37,6 +37,8 @@ message TrainingRecipe {
   string dataset_version_id = 4;
   BackendDefinition backend = 5;
   google.protobuf.Struct hyperparameters = 6;
+  string training_run_id = 7;
+  string base_model_endpoint_id = 8;
 }
 
 message BackendDefinition {
@@ -52,5 +54,49 @@ message TrainingRun {
   string external_job_id = 5;
   google.protobuf.Timestamp created_at = 6;
   google.protobuf.Timestamp completed_at = 7;
+  string dataset_version_id = 8;
+  string base_model_endpoint_id = 9;
+  string trained_model_endpoint_id = 10;
+  double progress = 11;
+  map<string, double> metrics = 12;
+  string message = 13;
+  string result_artifact_digest = 14;
 }
 
+message DatasetVersion {
+  string id = 1;
+  string project_id = 2;
+  string experiment_id = 3;
+  string version = 4;
+  string digest = 5;
+  string artifact_digest = 6;
+  string format = 7;
+  int32 record_count = 8;
+  repeated string rollout_ids = 9;
+  google.protobuf.Struct metadata = 10;
+  google.protobuf.Timestamp created_at = 11;
+}
+
+message EvaluationRun {
+  string id = 1;
+  string project_id = 2;
+  string experiment_id = 3;
+  string training_run_id = 4;
+  string stage = 5;
+  string model_endpoint_id = 6;
+  string status = 7;
+  int32 rollout_count = 8;
+  double mean_reward = 9;
+  double pass_rate = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp completed_at = 12;
+}
+
+message ExperimentComparison {
+  string experiment_id = 1;
+  string training_run_id = 2;
+  EvaluationRun before = 3;
+  EvaluationRun after = 4;
+  double mean_reward_delta = 5;
+  double pass_rate_delta = 6;
+}

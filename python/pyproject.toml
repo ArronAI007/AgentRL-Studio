@@ -12,6 +12,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+agent-lightning = [
+  "agentlightning==1.0.4"
+]
 dev = [
   "pytest>=8.3",
   "pytest-cov>=6.0",
@@ -21,6 +24,7 @@ dev = [
 [project.scripts]
 agentrl = "agentrl.cli:main"
 agentrl-verifier-worker = "agentrl.jobs.verifier:main"
+agentrl-training-worker = "agentrl.jobs.trainer:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["agentrl"]
@@ -35,4 +39,3 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
-

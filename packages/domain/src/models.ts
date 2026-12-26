@@ -181,7 +181,11 @@ export interface DatasetVersion extends Ownership {
   id: Id;
   version: string;
   digest: Digest;
-  episodeDigests: Digest[];
+  artifactDigest: Digest;
+  experimentId?: Id;
+  rolloutIds: Id[];
+  recordCount: number;
+  metadata: Record<string, unknown>;
   format: "jsonl" | "parquet";
 }
 
@@ -196,7 +200,32 @@ export interface TrainingRun extends Ownership {
   id: Id;
   experimentId: Id;
   backend: VersionedRef;
+  datasetVersionId: Id;
+  baseModelEndpointId: Id;
+  trainedModelEndpointId?: Id;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  attempt: number;
+  recipe: Record<string, unknown>;
+  metrics: Record<string, number>;
+  progress: number;
+  message?: string;
+  externalJobId?: string;
+  resultArtifactDigest?: Digest;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface EvaluationRun extends Ownership {
+  id: Id;
+  experimentId: Id;
+  trainingRunId?: Id;
+  stage: "before" | "after";
+  modelEndpointId: Id;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  rolloutCount: number;
+  meanReward?: number;
+  passRate?: number;
+  completedAt?: string;
 }
 
 export function assertDigest(value: string): asserts value is Digest {

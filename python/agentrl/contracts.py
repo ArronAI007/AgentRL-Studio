@@ -143,9 +143,11 @@ class BackendDefinition(ContractModel):
 
 class TrainingRecipe(ContractModel):
     schema_version: Literal["agentrl.training-recipe/v1"]
+    training_run_id: str
     project_id: str
     experiment_id: str
     dataset_version_id: str
+    base_model_endpoint_id: str
     backend: BackendDefinition
     hyperparameters: dict[str, Any]
 

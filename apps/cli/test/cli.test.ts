@@ -63,6 +63,27 @@ function client() {
       verifier: { id: "ver_imported" },
       task,
     })),
+    exportDataset: vi.fn(async () => ({
+      id: "dataset_1",
+      version: "1.0.0",
+      digest: `sha256:${"8".repeat(64)}`,
+      artifactDigest: `sha256:${"8".repeat(64)}`,
+      projectId: "prj_local",
+      experimentId: "exp_local",
+      rolloutIds: ["rol_1"],
+      recordCount: 1,
+      metadata: {},
+      format: "jsonl" as const,
+      createdBy: "operator",
+      createdAt: new Date(0).toISOString(),
+    })),
+    getDataset: vi.fn(),
+    createTrainingRun: vi.fn(),
+    getTrainingRun: vi.fn(),
+    listTrainingRuns: vi.fn(async () => []),
+    createEvaluationRun: vi.fn(),
+    getEvaluationRun: vi.fn(),
+    compareExperiment: vi.fn(async () => ({ delta: {} })),
   };
 }
 
@@ -164,5 +185,37 @@ describe("CLI", () => {
       verifierId: "ver_tsk_calculator_v1_1_0_0",
     });
   });
-});
 
+  it("exports a content-addressed dataset from CLI", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+    const code = await runCli(
+      [
+        "dataset",
+        "export",
+        "--id",
+        "dataset_1",
+        "--project",
+        "prj_local",
+        "--experiment",
+        "exp_local",
+        "--rollouts",
+        "rol_1,rol_2",
+        "--metadata",
+        '{"purpose":"test"}',
+      ],
+      { client: fakeClient, stdout: (line) => output.push(line) },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.exportDataset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "dataset_1",
+        experimentId: "exp_local",
+        rolloutIds: ["rol_1", "rol_2"],
+        metadata: { purpose: "test" },
+      }),
+    );
+    expect(JSON.parse(output[0] ?? "{}").recordCount).toBe(1);
+  });
+});

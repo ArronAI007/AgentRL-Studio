@@ -1,4 +1,11 @@
-import type { ArtifactReceipt, Rollout, TaskSpec } from "@agentrl/domain";
+import type {
+  ArtifactReceipt,
+  DatasetVersion,
+  EvaluationRun,
+  Rollout,
+  TaskSpec,
+  TrainingRun,
+} from "@agentrl/domain";
 
 export interface CreateRolloutInput {
   projectId: string;
@@ -41,6 +48,45 @@ export interface CreateExperimentInput {
   projectId: string;
   name: string;
   description: string;
+  createdBy: string;
+}
+
+export interface ExportDatasetInput {
+  id: string;
+  version: string;
+  projectId: string;
+  experimentId?: string;
+  rolloutIds?: string[];
+  format?: "jsonl";
+  metadata: Record<string, unknown>;
+  createdBy: string;
+}
+
+export interface CreateTrainingRunInput {
+  id: string;
+  projectId: string;
+  experimentId: string;
+  datasetVersionId: string;
+  baseModelEndpointId: string;
+  trainedModelEndpointId?: string;
+  backend: {
+    id: string;
+    version: string;
+    config: Record<string, unknown>;
+  };
+  hyperparameters: Record<string, unknown>;
+  createdBy: string;
+}
+
+export interface CreateEvaluationRunInput {
+  id: string;
+  projectId: string;
+  experimentId: string;
+  trainingRunId?: string;
+  stage: "before" | "after";
+  modelEndpointId: string;
+  taskVersionIds: string[];
+  input: Record<string, unknown>;
   createdBy: string;
 }
 
@@ -131,6 +177,65 @@ export class AgentRLClient {
       method: "POST",
       body: JSON.stringify(input),
     });
+  }
+
+  async exportDataset(input: ExportDatasetInput): Promise<DatasetVersion> {
+    return this.#request("/v1/datasets", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getDataset(id: string): Promise<DatasetVersion> {
+    return this.#request(`/v1/datasets/${encodeURIComponent(id)}`);
+  }
+
+  async createTrainingRun(
+    input: CreateTrainingRunInput,
+  ): Promise<TrainingRun> {
+    return this.#request("/v1/training-runs", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getTrainingRun(id: string): Promise<TrainingRun> {
+    return this.#request(`/v1/training-runs/${encodeURIComponent(id)}`);
+  }
+
+  async listTrainingRuns(projectId = ""): Promise<TrainingRun[]> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{ trainingRuns: TrainingRun[] }>(
+      `/v1/training-runs${query}`,
+    );
+    return response.trainingRuns;
+  }
+
+  async createEvaluationRun(
+    input: CreateEvaluationRunInput,
+  ): Promise<EvaluationRun> {
+    return this.#request("/v1/evaluations", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getEvaluationRun(id: string): Promise<EvaluationRun> {
+    return this.#request(`/v1/evaluations/${encodeURIComponent(id)}`);
+  }
+
+  async compareExperiment(
+    experimentId: string,
+    trainingRunId?: string,
+  ): Promise<Record<string, unknown>> {
+    const query = trainingRunId
+      ? `?trainingRunId=${encodeURIComponent(trainingRunId)}`
+      : "";
+    return this.#request(
+      `/v1/experiments/${encodeURIComponent(experimentId)}/comparison${query}`,
+    );
   }
 
   async cancelRollout(id: string): Promise<Rollout> {

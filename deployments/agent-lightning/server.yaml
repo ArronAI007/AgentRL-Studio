@@ -1,0 +1,34 @@
+host: 0.0.0.0
+port: 8080
+key: ${oc.env:AGL_KEY,""}
+upstream_timeout_seconds: 300
+default_proxy:
+  model_name: ${oc.env:AGL_MODEL_NAME,"Qwen/Qwen2.5-Coder-7B-Instruct"}
+  include_log_probs: false
+  include_routed_experts: false
+  score_centering:
+    enabled: false
+    top_logprobs_num: 128
+  train:
+    temperature: 1
+    top_p: null
+    top_k: null
+    min_p: null
+  val:
+    temperature: 0
+    top_p: null
+    top_k: null
+    min_p: null
+runner_type: local
+agl_server:
+  url: http://localhost:8080
+  key: ${oc.env:AGL_KEY,""}
+k8s_runner:
+  namespace: default
+  ttl_after_finished: 1200
+  max_jobs_per_minute: 100
+  poll_interval: 5
+local_runner:
+  maximum_size: 8
+  poll_interval: 0.5
+

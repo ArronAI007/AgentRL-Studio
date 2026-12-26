@@ -29,7 +29,7 @@ class AgentLightningBridge(Protocol):
 
 class AgentLightningAdapter(TrainerBackend):
     id = "agent-lightning"
-    version = "0.1.0"
+    version = "1.0.4"
     capabilities = TrainingCapabilities(
         online_rl=True,
         offline_rl=True,
@@ -65,4 +65,3 @@ class AgentLightningAdapter(TrainerBackend):
                 "install it in an isolated venv or container and provide its library bridge."
             )
         return self._bridge
-

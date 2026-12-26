@@ -1,0 +1,13 @@
+runner_type: local
+agl_server:
+  url: http://agent-lightning:8080
+  agent_url: http://agent-lightning:8080
+  key: ${oc.env:AGL_KEY,""}
+k8s_runner:
+  namespace: default
+  ttl_after_finished: 1200
+  max_jobs_per_minute: 100
+  poll_interval: 5
+local_runner:
+  maximum_size: 8
+  poll_interval: 0.5

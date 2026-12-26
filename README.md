@@ -1,9 +1,9 @@
 # AgentRL Studio
 
 AgentRL Studio 是 Agent、环境、Reward、轨迹和训练框架之间的控制层与数据层。
-当前仓库已经完成阶段一：可复现 Rollout、Harbor 导入、真实 Pi 1.12 Harness、
-per-rollout Docker Sandbox、标准 `Episode`、确定性 Reward、PostgreSQL outbox、
-pg-boss、MinIO/S3、TypeScript CLI 和基础 Web UI。
+当前仓库已经完成阶段一，并开始实施阶段二：Dataset 内容寻址导出、
+TrainingRun、EvaluationRun、训练前后比较，以及真实 Agent Lightning 1.0.4
+Gateway / Local Controller / Proxy 桥接。
 
 ## 架构
 
@@ -43,12 +43,13 @@ ConnectRPC 客户端而不改变领域对象。
 | Pi Worker | Pi 1.12 JSON 事件、模型配置注入、Docker per-rollout Sandbox、真实 Session、最终状态归档 |
 | Python Worker | 下载状态、防路径穿越解包、运行确定性命令 Verifier、上传 Reward |
 | 环境与数据 | Harbor 本地任务包导入、Episode/Reward schema、带血缘的确定性 JSONL 导出 |
-| 训练适配层 | 能力声明、`TrainerBackend` 接口、库级 `AgentLightningBridge`；未安装时 fail closed |
+| 训练适配层 | Agent Lightning 1.0.4 官方 client/schema、Gateway Bridge、独立 Training Worker |
+| 阶段二 | Dataset 导出、TrainingRun 租约/指标、EvaluationRun、before/after comparison |
 | Web | 真实 API 驱动的 Rollout ledger、证据栏、SSE 事件流和 Rollout 提交 |
 | CLI | Harbor 导入、实验创建、Rollout 创建/查询/等待/取消、端到端 smoke |
 
-Agent Lightning 的实际训练桥接、Harbor CLI 导入和 GPU 模型服务属于下一阶段；
-当前不会把未安装的后端伪装成可用。
+Agent Lightning Gateway、Proxy 与 Local Controller 已可运行；GPU verl/vLLM
+权重更新保留在独立 CUDA 训练环境，不在 CPU Compose profile 中伪造。
 
 ## 本地启动
 
@@ -107,6 +108,50 @@ pnpm agentrl rollout watch <rollout-id>
 
 CLI 输出稳定 JSON，适合脚本消费；`rollout list`、`get` 和 `cancel` 使用相同 API。
 
+## 阶段二：Agent Lightning
+
+启动官方 Agent Lightning 1.0.4 Gateway、Local Controller 和独立 Training Worker：
+
+```bash
+docker compose --profile agent-lightning up --build -d
+```
+
+导出 Dataset 并创建 TrainingRun：
+
+```bash
+pnpm agentrl dataset export \
+  --id ds_harbor_v1 \
+  --project prj_local \
+  --experiment exp_harbor_smoke
+
+pnpm agentrl training create \
+  --id trn_harbor_v1 \
+  --project prj_local \
+  --experiment exp_harbor_smoke \
+  --dataset ds_harbor_v1 \
+  --base-model mdl_local_openai_v1 \
+  --trained-model mdl_local_openai_v1 \
+  --backend agent-lightning \
+  --backend-version 1.0.4 \
+  --backend-config '{
+    "serverUrl":"http://agent-lightning:8080",
+    "modelName":"qwen2.5-coder",
+    "upstreamEndpoint":"http://host.docker.internal:8000/v1",
+    "maxExamples":1,
+    "defaultReward":1
+  }'
+
+pnpm agentrl training watch trn_harbor_v1
+```
+
+Training Worker 使用 Agent Lightning 官方 `AgentLightningSyncClient` 和 schema
+注册 vLLM endpoint、排队 Rollout；Local Controller 启动 Agent，Proxy 捕获
+`model_request` 与 `reward`。通过 `evaluation create` 和 `experiment compare`
+创建训练前后 `EvaluationRun` 并汇总 Reward/通过率差值。
+
+CPU profile 验证 Gateway、Controller、Proxy、数据集和状态回传；实际
+`agentlightning.verl` + verl + vLLM GPU 权重更新需要独立 CUDA profile 和模型权重。
+
 ## 开发与测试
 
 ```bash
@@ -146,11 +191,13 @@ apps/control-worker/      Outbox → pg-boss 发布器
 apps/web/                 Next.js Swiss 风格观测界面
 services/pi-worker/       Pi Harness、Docker Sandbox、Episode 归一化
 services/harness-worker/  通用子进程运行器
+services/agent-lightning/ Agent Lightning 1.0.4 Gateway / Local Controller
+services/agent-lightning-worker/ 独立 Training Worker 环境
 packages/domain/          TypeScript 领域模型与内容哈希
 packages/adapter-api/     Adapter / Worker 协议
 packages/job-queue/       pg-boss Adapter
 python/agentrl/           轨迹、Reward、数据集和训练适配边界
-apps/cli/                 TypeScript CLI 与阶段一 smoke runner
+apps/cli/                 TypeScript CLI、阶段一与阶段二 smoke runner
 proto/agentrl/v1/         固定内部协议
 ```
 

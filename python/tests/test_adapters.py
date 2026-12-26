@@ -14,9 +14,11 @@ from agentrl.contracts import BackendDefinition, TrainingRecipe
 def recipe() -> TrainingRecipe:
     return TrainingRecipe(
         schema_version="agentrl.training-recipe/v1",
+        training_run_id="train_1",
         project_id="project",
         experiment_id="experiment",
         dataset_version_id="dataset",
+        base_model_endpoint_id="model",
         backend=BackendDefinition(
             id="agent-lightning",
             config={"algorithm": "ppo"},
@@ -39,4 +41,3 @@ class AdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

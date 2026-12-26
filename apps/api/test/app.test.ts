@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import type { ArtifactStore } from "../src/artifacts.js";
 import type { ControlPlaneService } from "../src/service.js";
+import type { Stage2Service } from "../src/stage2.js";
 
 describe("artifact route", () => {
   it("keeps text/plain artifacts as binary", async () => {
@@ -28,6 +29,7 @@ describe("artifact route", () => {
     };
     const app = await buildApp({
       service,
+      stage2: {} as Stage2Service,
       artifacts,
       apiToken: "admin",
       internalToken: "internal",
@@ -60,4 +62,3 @@ describe("artifact route", () => {
     expect(put).toHaveBeenCalledWith(expect.any(Buffer), digest);
   });
 });
-
