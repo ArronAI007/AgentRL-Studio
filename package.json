@@ -3,16 +3,19 @@
   "private": true,
   "packageManager": "pnpm@9.15.4",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19"
   },
   "scripts": {
     "build": "pnpm -r build",
     "build:libs": "pnpm -r --filter './packages/*' --filter './services/harness-worker' build",
     "dev:api": "pnpm build:libs && pnpm --filter @agentrl/api dev",
+    "dev:cli": "pnpm build:libs && pnpm --filter @agentrl/cli dev",
     "dev:web": "pnpm --filter @agentrl/web dev",
     "dev:control-worker": "pnpm build:libs && pnpm --filter @agentrl/control-worker dev",
     "dev:pi-worker": "pnpm build:libs && pnpm --filter @agentrl/pi-worker dev",
     "proto:generate": "buf generate",
+    "smoke:stage1": "pnpm --filter @agentrl/cli smoke:stage1",
+    "agentrl": "pnpm --filter @agentrl/cli start",
     "test": "pnpm -r test",
     "typecheck": "pnpm build:libs && pnpm -r typecheck"
   },

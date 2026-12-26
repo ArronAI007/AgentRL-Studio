@@ -16,9 +16,11 @@ const sandbox = z
     AGENTRL_SANDBOX_HOST_ROOT: z.string().min(1).optional(),
   })
   .parse(process.env);
-const piArgs = process.env.AGENTRL_PI_ARGS_JSON
+const parsedPiArgs = process.env.AGENTRL_PI_ARGS_JSON
   ? z.array(z.string()).parse(JSON.parse(process.env.AGENTRL_PI_ARGS_JSON))
   : undefined;
+const piArgs =
+  parsedPiArgs && parsedPiArgs.length > 0 ? parsedPiArgs : undefined;
 const api = new InternalApiClient(
   config.AGENTRL_API_URL,
   config.AGENTRL_INTERNAL_TOKEN,

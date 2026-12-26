@@ -2,7 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  CreateBucketCommand,
   GetObjectCommand,
+  HeadBucketCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -85,6 +87,23 @@ export class S3ArtifactStore implements ArtifactStore {
         secretAccessKey: options.secretAccessKey,
       },
     });
+  }
+
+  async ensureBucket(): Promise<void> {
+    try {
+      await this.#client.send(
+        new HeadBucketCommand({ Bucket: this.#bucket }),
+      );
+    } catch (error) {
+      const status = (error as { $metadata?: { httpStatusCode?: number } })
+        .$metadata?.httpStatusCode;
+      if (status !== 404) {
+        throw error;
+      }
+      await this.#client.send(
+        new CreateBucketCommand({ Bucket: this.#bucket }),
+      );
+    }
   }
 
   async put(bytes: Uint8Array, digest: string): Promise<StoredArtifact> {

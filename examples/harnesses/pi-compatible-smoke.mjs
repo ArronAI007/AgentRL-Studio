@@ -17,7 +17,14 @@ emit({
   message: {
     id: "msg_smoke_1",
     role: "assistant",
-    usage: { input: 10, output: 12 },
+    usage: {
+      input: 10,
+      output: 12,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 22,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     content: [{ type: "text", text: "Inspecting calculator.py" }],
   },
 });
@@ -33,6 +40,7 @@ emit({
   type: "tool_execution_end",
   toolCallId: "tool_smoke_1",
   result: { content: original },
+  durationMs: 2,
 });
 
 emit({
@@ -47,6 +55,7 @@ emit({
   type: "tool_execution_end",
   toolCallId: "tool_smoke_2",
   result: { changed: original !== repaired },
+  durationMs: 3,
 });
 emit({ type: "agent_end" });
-
+emit({ type: "agent_settled", aborted: false });

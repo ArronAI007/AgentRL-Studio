@@ -10,6 +10,40 @@ export interface CreateRolloutInput {
   input: Record<string, unknown>;
 }
 
+export interface HarborImportInput {
+  projectId: string;
+  environmentId: string;
+  harnessVersionId: string;
+  verifierId: string;
+  version: string;
+  createdBy: string;
+  source: string;
+  spec: {
+    taskId: string;
+    taskName: string;
+    taskDescription: string;
+    taskFile: string;
+    workspace: string;
+    testCommand: string[];
+    testTimeoutSeconds: number;
+    files: Array<{ path: string; digest: string; sizeBytes: number }>;
+  };
+}
+
+export interface HarborImportResult {
+  environment: Record<string, unknown>;
+  verifier: Record<string, unknown>;
+  task: TaskSpec;
+}
+
+export interface CreateExperimentInput {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  createdBy: string;
+}
+
 export interface AgentRLClientOptions {
   baseUrl: string;
   token: string;
@@ -47,10 +81,75 @@ export class AgentRLClient {
     return this.#request(`/v1/rollouts/${encodeURIComponent(id)}`);
   }
 
+  async listRollouts(projectId = ""): Promise<Rollout[]> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{ rollouts: Rollout[] }>(
+      `/v1/rollouts${query}`,
+    );
+    return response.rollouts;
+  }
+
+  async listTasks(projectId = ""): Promise<TaskSpec[]> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{ tasks: TaskSpec[] }>(
+      `/v1/tasks${query}`,
+    );
+    return response.tasks;
+  }
+
+  async getTask(id: string): Promise<TaskSpec> {
+    return this.#request(`/v1/tasks/${encodeURIComponent(id)}`);
+  }
+
+  async createExperiment(
+    input: CreateExperimentInput,
+  ): Promise<Record<string, unknown>> {
+    return this.#request("/v1/experiments", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async listExperiments(
+    projectId = "",
+  ): Promise<Array<Record<string, unknown>>> {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await this.#request<{
+      experiments: Array<Record<string, unknown>>;
+    }>(`/v1/experiments${query}`);
+    return response.experiments;
+  }
+
+  async importHarbor(input: HarborImportInput): Promise<HarborImportResult> {
+    return this.#request("/v1/harbor/import", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
   async cancelRollout(id: string): Promise<Rollout> {
     return this.#request(`/v1/rollouts/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
     });
+  }
+
+  async downloadArtifact(digest: string): Promise<Uint8Array> {
+    const response = await this.#fetch(
+      `${this.#baseUrl}/v1/artifacts/${encodeURIComponent(digest)}`,
+      {
+        headers: { authorization: `Bearer ${this.#token}` },
+      },
+    );
+    if (!response.ok) {
+      throw new AgentRLApiError(response.status, await response.text());
+    }
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   async uploadArtifact(

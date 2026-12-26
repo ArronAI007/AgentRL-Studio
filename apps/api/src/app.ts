@@ -89,6 +89,46 @@ const taskInput = z.object({
   createdBy: z.string().trim().min(1),
 });
 
+const relativeFilePath = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) =>
+      !value.startsWith("/") &&
+      !value.split("/").some((part) => part === ".."),
+    "File path must stay inside the Harbor task",
+  );
+
+const harborImportInput = z.object({
+  projectId: id,
+  environmentId: id,
+  harnessVersionId: id,
+  verifierId: id,
+  version: id,
+  createdBy: id,
+  source: z.string().trim().min(1),
+  spec: z.object({
+    taskId: id,
+    taskName: z.string().trim().min(1),
+    taskDescription: z.string(),
+    taskFile: relativeFilePath,
+    workspace: relativeFilePath,
+    testCommand: z.array(z.string().min(1)).min(1),
+    testTimeoutSeconds: z.number().int().min(1).max(3600),
+    files: z
+      .array(
+        z.object({
+          path: relativeFilePath,
+          digest,
+          sizeBytes: z.number().int().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(100_000),
+  }),
+});
+
 const experimentInput = z.object({
   id,
   projectId: id,
@@ -168,6 +208,7 @@ export async function buildApp(
     });
   }
 
+  app.removeContentTypeParser("text/plain");
   app.addContentTypeParser(
     "*",
     { parseAs: "buffer" },
@@ -312,6 +353,10 @@ export async function buildApp(
   app.post("/v1/tasks", async (request, reply) => {
     const input = parse(taskInput, request.body);
     return reply.code(201).send(await dependencies.service.createTask(input));
+  });
+  app.post("/v1/harbor/import", async (request, reply) => {
+    const input = parse(harborImportInput, request.body);
+    return reply.code(201).send(await dependencies.service.importHarbor(input));
   });
   app.get<{ Params: { id: string } }>("/v1/tasks/:id", async (request) => {
     return dependencies.service.getTask(request.params.id);

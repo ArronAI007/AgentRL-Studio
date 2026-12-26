@@ -61,6 +61,19 @@ importers:
         specifier: ^4.19.2
         version: 4.23.16
 
+  apps/cli:
+    dependencies:
+      '@agentrl/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@agentrl/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
+    devDependencies:
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.16
+
   apps/control-worker:
     dependencies:
       '@agentrl/adapter-api':

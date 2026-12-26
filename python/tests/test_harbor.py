@@ -20,6 +20,11 @@ class HarborEnvironmentTests(unittest.TestCase):
         )
 
         self.assertEqual(environment.provider, "harbor")
+        self.assertEqual(environment.spec["taskName"], "Fix calculator edge cases")
+        self.assertEqual(
+            environment.spec["taskDescription"],
+            "Repair the calculator implementation until the deterministic tests pass.",
+        )
         self.assertEqual(environment.spec["workspace"], "workspace")
         self.assertTrue(environment.digest.startswith("sha256:"))
         self.assertTrue(
@@ -28,6 +33,19 @@ class HarborEnvironmentTests(unittest.TestCase):
                 for item in environment.spec["files"]
             )
         )
+
+    def test_derives_environment_id_and_test_timeout(self) -> None:
+        repository = Path(__file__).resolve().parents[2]
+        environment = import_harbor_environment(
+            repository / "examples/harbor-tasks/fix-calculator",
+            project_id="prj_local",
+            version="1.0.0",
+            created_by="operator",
+            source="examples/harbor-tasks/fix-calculator",
+        )
+
+        self.assertEqual(environment.id, "env_tsk_harbor_calculator_v1_1_0_0")
+        self.assertEqual(environment.spec["testTimeoutSeconds"], 120)
 
     def test_import_rejects_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -54,4 +72,3 @@ class HarborEnvironmentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

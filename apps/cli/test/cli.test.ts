@@ -1,0 +1,168 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Rollout, TaskSpec } from "@agentrl/domain";
+import { deriveHarborResourceIds } from "../src/harbor.js";
+import { runCli, type CliDependencies } from "../src/cli.js";
+
+const task: TaskSpec = {
+  id: "tsk_calculator",
+  version: "1.0.0",
+  digest: `sha256:${"1".repeat(64)}`,
+  projectId: "prj_local",
+  createdBy: "operator",
+  createdAt: new Date(0).toISOString(),
+  name: "Fix calculator",
+  description: "Repair calculator",
+  environment: {
+    id: "env_calculator",
+    version: "1.0.0",
+    digest: `sha256:${"2".repeat(64)}`,
+  },
+  defaultHarness: {
+    id: "har_pi_local_v1",
+    version: "1.0.0",
+    digest: `sha256:${"3".repeat(64)}`,
+  },
+  verifier: {
+    id: "ver_calculator",
+    version: "1.0.0",
+    digest: `sha256:${"4".repeat(64)}`,
+  },
+  inputSchema: {},
+  metadata: {},
+};
+
+const rollout: Rollout = {
+  id: "rol_1",
+  projectId: task.projectId,
+  experimentId: "exp_local",
+  task: { id: task.id, version: task.version, digest: task.digest },
+  environment: task.environment,
+  harness: task.defaultHarness,
+  modelEndpoint: {
+    id: "mdl_local",
+    version: "1.0.0",
+    digest: `sha256:${"5".repeat(64)}`,
+  },
+  verifier: task.verifier,
+  status: "queued",
+  attempt: 0,
+  input: {},
+  createdAt: new Date(0).toISOString(),
+};
+
+function client() {
+  return {
+    createRollout: vi.fn(async () => rollout),
+    createExperiment: vi.fn(async () => ({ id: "exp_local" })),
+    getRollout: vi.fn(async () => rollout),
+    getTask: vi.fn(async () => task),
+    listRollouts: vi.fn(async () => [rollout]),
+    cancelRollout: vi.fn(async () => ({ ...rollout, status: "cancelled" as const })),
+    importHarbor: vi.fn(async () => ({
+      environment: { id: "env_imported" },
+      verifier: { id: "ver_imported" },
+      task,
+    })),
+  };
+}
+
+describe("CLI", () => {
+  it("creates a rollout from task defaults", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+    const code = await runCli(
+      [
+        "rollout",
+        "create",
+        "--task",
+        task.id,
+        "--experiment",
+        "exp_local",
+        "--model",
+        "mdl_local",
+      ],
+      { client: fakeClient, stdout: (line) => output.push(line) },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.getTask).toHaveBeenCalledWith(task.id);
+    expect(fakeClient.createRollout).toHaveBeenCalledWith({
+      projectId: task.projectId,
+      experimentId: "exp_local",
+      taskVersionId: task.id,
+      harnessVersionId: task.defaultHarness.id,
+      modelEndpointId: "mdl_local",
+      verifierVersionId: task.verifier.id,
+      input: {},
+    });
+    expect(JSON.parse(output[0] ?? "{}").id).toBe("rol_1");
+  });
+
+  it("imports a discovered Harbor task atomically", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+    const dependencies: CliDependencies = {
+      client: fakeClient,
+      stdout: (line) => output.push(line),
+      discoverHarbor: vi.fn(async () => ({
+        id: "env_derived",
+        version: "1.0.0",
+        digest: `sha256:${"6".repeat(64)}`,
+        projectId: "prj_local",
+        provider: "harbor",
+        source: "examples/harbor-tasks/fix-calculator",
+        createdBy: "operator",
+        spec: {
+          taskId: "tsk_harbor_calculator",
+          taskName: "Fix calculator",
+          taskDescription: "Repair calculator",
+          taskFile: "task.toml",
+          workspace: "workspace",
+          testCommand: ["python3", "-m", "unittest"],
+          testTimeoutSeconds: 120,
+          files: [
+            {
+              path: "task.toml",
+              digest: `sha256:${"7".repeat(64)}`,
+              sizeBytes: 20,
+            },
+          ],
+        },
+      })),
+    };
+
+    const code = await runCli(
+      [
+        "harbor",
+        "import",
+        "examples/harbor-tasks/fix-calculator",
+        "--project",
+        "prj_local",
+        "--created-by",
+        "operator",
+      ],
+      dependencies,
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.importHarbor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "prj_local",
+        environmentId: "env_tsk_harbor_calculator_1_0_0",
+        verifierId: "ver_tsk_harbor_calculator_1_0_0",
+        harnessVersionId: "har_pi_local_v1",
+      }),
+    );
+    expect(JSON.parse(output[0] ?? "{}").environment.id).toBe("env_imported");
+  });
+
+  it("derives stable resource identifiers", () => {
+    expect(
+      deriveHarborResourceIds("tsk-calculator/v1", "1.0.0"),
+    ).toEqual({
+      environmentId: "env_tsk_calculator_v1_1_0_0",
+      verifierId: "ver_tsk_calculator_v1_1_0_0",
+    });
+  });
+});
+

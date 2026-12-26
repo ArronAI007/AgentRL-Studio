@@ -14,10 +14,12 @@ describe("buildSandboxedCommand", () => {
       workspaceRoot: "/var/lib/runs/run-1",
       workdir: "/var/lib/runs/run-1/workspace",
       artifactsDir: "/var/lib/runs/run-1/.agentrl/artifacts",
-      executable: "pi-coding-agent",
+      executable: "pi",
       args: ["--mode", "json"],
       environment: {
         AGENTRL_MODEL_BASE_URL: "http://host.docker.internal:8000/v1",
+        PI_CODING_AGENT_DIR: "/var/lib/runs/run-1/.agentrl/pi-agent",
+        PI_CODING_AGENT_SESSION_DIR: "/var/lib/runs/run-1/.agentrl/pi-sessions",
       },
       timeoutMs: 10_000,
     });
@@ -27,7 +29,12 @@ describe("buildSandboxedCommand", () => {
     expect(built.command.args).toContain("--cap-drop");
     expect(built.command.args).toContain("type=bind,source=/host/runs/run-1,target=/workspace");
     expect(built.command.args).not.toContain("/var/run/docker.sock");
+    expect(built.command.env.PI_CODING_AGENT_DIR).toBe(
+      "/workspace/.agentrl/pi-agent",
+    );
+    expect(built.command.env.PI_CODING_AGENT_SESSION_DIR).toBe(
+      "/workspace/.agentrl/pi-sessions",
+    );
     expect(built.command.env.AGENTRL_INTERNAL_TOKEN).toBeUndefined();
   });
 });
-

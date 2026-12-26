@@ -15,24 +15,18 @@ interface QueueJob {
 interface PgBossClient {
   start(): Promise<void>;
   stop(options?: { graceful?: boolean }): Promise<void>;
-  createQueue(name: string): Promise<void>;
   send(
     name: string,
     data: Record<string, unknown>,
     options: Record<string, unknown>,
   ): Promise<string | null>;
-  fetch(name: string, options?: Record<string, unknown>): Promise<unknown>;
-  complete(
+  fetch(
     name: string,
-    id: string,
-    data?: Record<string, unknown>,
-  ): Promise<void>;
-  fail(
-    name: string,
-    id: string,
-    data?: Record<string, unknown>,
-  ): Promise<void>;
-  touch(name: string, id: string): Promise<void>;
+    batchSize?: number,
+    options?: Record<string, unknown>,
+  ): Promise<unknown>;
+  complete(id: string, data?: Record<string, unknown>): Promise<void>;
+  fail(id: string, data?: Record<string, unknown>): Promise<void>;
 }
 
 export interface JobQueue {
@@ -57,7 +51,6 @@ export interface JobQueue {
 
 export class PgBossQueue implements JobQueue {
   readonly #boss: PgBossClient;
-  readonly queues: QueueKind[] = ["rollout", "verification", "training", "evaluation"];
 
   constructor(connectionString: string) {
     this.#boss = new PgBoss(connectionString) as unknown as PgBossClient;
@@ -65,9 +58,6 @@ export class PgBossQueue implements JobQueue {
 
   async start(): Promise<void> {
     await this.#boss.start();
-    for (const queue of this.queues) {
-      await this.#boss.createQueue(queue);
-    }
   }
 
   async stop(): Promise<void> {
@@ -80,7 +70,7 @@ export class PgBossQueue implements JobQueue {
       retryLimit: 3,
       retryDelay: 5,
       retryBackoff: true,
-      expireInSeconds: 900,
+      expireInSeconds: 3600,
     });
   }
 
@@ -89,7 +79,9 @@ export class PgBossQueue implements JobQueue {
     _workerId: string,
     leaseSeconds: number,
   ): Promise<WorkerLease | null> {
-    const fetched = await this.#boss.fetch(kind, { batchSize: 1 });
+    const fetched = await this.#boss.fetch(kind, 1, {
+      includeMetadata: true,
+    });
     const job = normalizeJob(fetched);
     if (!job) {
       return null;
@@ -113,18 +105,18 @@ export class PgBossQueue implements JobQueue {
     lease: WorkerLease,
     result: Record<string, unknown>,
   ): Promise<void> {
-    await this.#boss.complete(lease.kind, lease.leaseId, result);
+    await this.#boss.complete(lease.leaseId, result);
   }
 
   async fail(
     lease: WorkerLease,
     failure: { code: string; message: string; retryable: boolean },
   ): Promise<void> {
-    await this.#boss.fail(lease.kind, lease.leaseId, failure);
+    await this.#boss.fail(lease.leaseId, failure);
   }
 
-  async heartbeat(lease: WorkerLease): Promise<void> {
-    await this.#boss.touch(lease.kind, lease.leaseId);
+  async heartbeat(_lease: WorkerLease): Promise<void> {
+    // shortcut: pg-boss v9 has no touch API; 1-hour expiry covers the 15-minute harness limit.
   }
 }
 
@@ -153,4 +145,3 @@ function normalizeJob(fetched: unknown): QueueJob | null {
 function stringValue(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
-

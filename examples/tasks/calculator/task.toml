@@ -4,6 +4,7 @@ name = "Fix calculator edge cases"
 description = "Repair the calculator implementation until the deterministic tests pass."
 environment = "harbor"
 workspace = "workspace"
+test_timeout_seconds = 120
 test_command = [
   "python3",
   "-m",

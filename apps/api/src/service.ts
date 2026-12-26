@@ -49,6 +49,26 @@ export interface CreateTaskInput {
   createdBy: string;
 }
 
+export interface HarborImportInput {
+  projectId: string;
+  environmentId: string;
+  harnessVersionId: string;
+  verifierId: string;
+  version: string;
+  createdBy: string;
+  source: string;
+  spec: {
+    taskId: string;
+    taskName: string;
+    taskDescription: string;
+    taskFile: string;
+    workspace: string;
+    testCommand: string[];
+    testTimeoutSeconds: number;
+    files: Array<{ path: string; digest: string; sizeBytes: number }>;
+  };
+}
+
 export interface RolloutExecutionContext {
   rollout: Rollout;
   task: TaskSpec;
@@ -243,6 +263,181 @@ export class ControlPlaneService {
     });
 
     return this.getTask(input.id);
+  }
+
+  async importHarbor(input: HarborImportInput): Promise<{
+    environment: Record<string, unknown>;
+    verifier: Record<string, unknown>;
+    task: TaskSpec;
+  }> {
+    const [harness] = await this.db
+      .select()
+      .from(harnessVersions)
+      .where(eq(harnessVersions.id, input.harnessVersionId))
+      .limit(1);
+    if (!harness || harness.projectId !== input.projectId) {
+      throw new ApiError(
+        400,
+        "invalid_harness",
+        `Harness ${input.harnessVersionId} is not in project ${input.projectId}`,
+      );
+    }
+
+    const environmentDigest = contentDigest({
+      provider: "harbor",
+      source: input.source,
+      spec: input.spec,
+    });
+    const verifierConfig = {
+      command: input.spec.testCommand,
+      timeoutSeconds: input.spec.testTimeoutSeconds,
+      rewardIfPassed: 1,
+      rewardIfFailed: 0,
+    };
+    const verifierDigest = contentDigest({
+      kind: "command",
+      config: verifierConfig,
+    });
+    const environmentRef = {
+      id: input.environmentId,
+      version: input.version,
+      digest: environmentDigest,
+    };
+    const harnessRef = {
+      id: harness.id,
+      version: harness.version,
+      digest: harness.digest,
+    };
+    const verifierRef = {
+      id: input.verifierId,
+      version: input.version,
+      digest: verifierDigest,
+    };
+    const taskDigest = contentDigest({
+      id: input.spec.taskId,
+      version: input.version,
+      projectId: input.projectId,
+      name: input.spec.taskName,
+      description: input.spec.taskDescription,
+      environment: environmentRef,
+      defaultHarness: harnessRef,
+      verifier: verifierRef,
+      inputSchema: {},
+      metadata: {
+        harborTaskId: input.spec.taskId,
+        source: input.source,
+      },
+    });
+
+    const inserted = await this.db.transaction(async (transaction) => {
+      const [existingEnvironment] = await transaction
+        .select({ id: environmentVersions.id })
+        .from(environmentVersions)
+        .where(eq(environmentVersions.id, input.environmentId))
+        .limit(1);
+      if (existingEnvironment) {
+        throw new ApiError(
+          409,
+          "environment_exists",
+          `Environment already exists: ${input.environmentId}`,
+        );
+      }
+      const [existingVerifier] = await transaction
+        .select({ id: verifierVersions.id })
+        .from(verifierVersions)
+        .where(eq(verifierVersions.id, input.verifierId))
+        .limit(1);
+      if (existingVerifier) {
+        throw new ApiError(
+          409,
+          "verifier_exists",
+          `Verifier already exists: ${input.verifierId}`,
+        );
+      }
+      const [existingTask] = await transaction
+        .select({ id: taskVersions.id })
+        .from(taskVersions)
+        .where(eq(taskVersions.id, input.spec.taskId))
+        .limit(1);
+      if (existingTask) {
+        throw new ApiError(
+          409,
+          "task_exists",
+          `Task already exists: ${input.spec.taskId}`,
+        );
+      }
+
+      const [environment] = await transaction
+        .insert(environmentVersions)
+        .values({
+          id: input.environmentId,
+          projectId: input.projectId,
+          version: input.version,
+          digest: environmentDigest,
+          provider: "harbor",
+          source: input.source,
+          spec: input.spec,
+          createdBy: input.createdBy,
+        })
+        .returning();
+      const [verifier] = await transaction
+        .insert(verifierVersions)
+        .values({
+          id: input.verifierId,
+          projectId: input.projectId,
+          version: input.version,
+          digest: verifierDigest,
+          kind: "command",
+          config: verifierConfig,
+          createdBy: input.createdBy,
+        })
+        .returning();
+      const [task] = await transaction
+        .insert(taskVersions)
+        .values({
+          id: input.spec.taskId,
+          projectId: input.projectId,
+          version: input.version,
+          digest: taskDigest,
+          name: input.spec.taskName,
+          description: input.spec.taskDescription,
+          environmentId: input.environmentId,
+          harnessVersionId: input.harnessVersionId,
+          verifierVersionId: input.verifierId,
+          inputSchema: {},
+          metadata: {
+            harborTaskId: input.spec.taskId,
+            source: input.source,
+          },
+          createdBy: input.createdBy,
+        })
+        .returning();
+      if (!environment || !verifier || !task) {
+        throw new ApiError(
+          500,
+          "harbor_import_failed",
+          "Harbor import did not return inserted records",
+        );
+      }
+      return { environment, verifier, task };
+    });
+
+    return {
+      environment: {
+        ...inserted.environment,
+        createdAt: inserted.environment.createdAt.toISOString(),
+      },
+      verifier: {
+        ...inserted.verifier,
+        createdAt: inserted.verifier.createdAt.toISOString(),
+      },
+      task: toTaskSpec(
+        inserted.task,
+        inserted.environment,
+        harness,
+        inserted.verifier,
+      ),
+    };
   }
 
   async getTask(id: string): Promise<TaskSpec> {

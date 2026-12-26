@@ -162,6 +162,9 @@ export class InternalApiClient {
       ...init,
       headers: {
         "x-agentrl-internal-token": this.#token,
+        ...(typeof init.body === "string"
+          ? { "content-type": "application/json" }
+          : {}),
         ...init.headers,
       },
     });
@@ -215,6 +218,8 @@ export function createEpisode(input: {
   startedAt: string;
   completedAt: string;
   evidenceRefs: string[];
+  costUsd?: number;
+  toolMs?: number;
 }): Episode {
   return {
     schemaVersion: "agentrl.episode/v1",
@@ -242,11 +247,11 @@ export function createEpisode(input: {
     signals: input.signals,
     artifacts: input.artifacts,
     finalStateDigest: input.finalStateDigest,
-    cost: { amount: 0, currency: "USD" },
+    cost: { amount: input.costUsd ?? 0, currency: "USD" },
     timing: {
       wallMs: input.durationMs,
       modelMs: 0,
-      toolMs: 0,
+      toolMs: input.toolMs ?? 0,
     },
     evidenceRefs: input.evidenceRefs,
     startedAt: input.startedAt,

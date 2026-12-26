@@ -7,7 +7,7 @@
   "harness": {
     "id": "har_pi_local_v1",
     "version": "1.0.0",
-    "digest": "sha256:a12b4a62eceb2b23c59f96a4944878bc08e9f1593084a11a451e22031dc67b45"
+    "digest": "sha256:de23a92e957eda82d4e1d516d282c02362b5abd1ae87b65ee4ba808efaa08697"
   },
   "policyModel": {
     "endpointId": "mdl_local_openai_v1",

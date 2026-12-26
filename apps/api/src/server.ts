@@ -13,16 +13,20 @@ const config = parseServerConfig();
 const { db, pool } = createDatabase(config.AGENTRL_DATABASE_URL);
 const queue = new PgBossQueue(config.AGENTRL_DATABASE_URL);
 await queue.start();
-const artifacts: ArtifactStore =
-  config.AGENTRL_ARTIFACT_STORE === "s3"
-    ? new S3ArtifactStore({
-        endpoint: config.AGENTRL_S3_ENDPOINT!,
-        region: config.AGENTRL_S3_REGION,
-        bucket: config.AGENTRL_S3_BUCKET!,
-        accessKeyId: config.AGENTRL_S3_ACCESS_KEY_ID!,
-        secretAccessKey: config.AGENTRL_S3_SECRET_ACCESS_KEY!,
-      })
-    : new LocalArtifactStore(config.AGENTRL_ARTIFACT_ROOT);
+let artifacts: ArtifactStore;
+if (config.AGENTRL_ARTIFACT_STORE === "s3") {
+  const s3 = new S3ArtifactStore({
+    endpoint: config.AGENTRL_S3_ENDPOINT!,
+    region: config.AGENTRL_S3_REGION,
+    bucket: config.AGENTRL_S3_BUCKET!,
+    accessKeyId: config.AGENTRL_S3_ACCESS_KEY_ID!,
+    secretAccessKey: config.AGENTRL_S3_SECRET_ACCESS_KEY!,
+  });
+  await s3.ensureBucket();
+  artifacts = s3;
+} else {
+  artifacts = new LocalArtifactStore(config.AGENTRL_ARTIFACT_ROOT);
+}
 
 const app = await buildApp({
   service: new ControlPlaneService(db, pool),

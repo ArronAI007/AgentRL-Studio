@@ -55,8 +55,13 @@ export function buildSandboxedCommand(input: {
     containerWorkspace,
     path.relative(input.workspaceRoot, input.artifactsDir).split(path.sep).join("/"),
   );
+  const mappedEnvironment = mapWorkspaceEnvironment(
+    input.environment,
+    input.workspaceRoot,
+    containerWorkspace,
+  );
   const containerEnvironment: Record<string, string> = {
-    ...input.environment,
+    ...mappedEnvironment,
     HOME: "/tmp",
     AGENTRL_WORKDIR: containerWorkdir,
     AGENTRL_ARTIFACTS_DIR: containerArtifacts,
@@ -99,6 +104,32 @@ export function buildSandboxedCommand(input: {
       timeoutMs: input.timeoutMs,
     },
   };
+}
+
+function mapWorkspaceEnvironment(
+  environment: Record<string, string>,
+  workspaceRoot: string,
+  containerWorkspace: string,
+): Record<string, string> {
+  const result = { ...environment };
+  for (const key of [
+    "PI_CODING_AGENT_DIR",
+    "PI_CODING_AGENT_SESSION_DIR",
+  ]) {
+    const value = environment[key];
+    if (!value) {
+      continue;
+    }
+    const relative = path.relative(workspaceRoot, value);
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(`${key} is outside the workspace root`);
+    }
+    result[key] = path.posix.join(
+      containerWorkspace,
+      relative.split(path.sep).join("/"),
+    );
+  }
+  return result;
 }
 
 function sanitizedProcessEnvironment(

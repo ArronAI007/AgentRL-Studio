@@ -33,6 +33,8 @@ export class PiEventMapper {
   readonly observations: NormalizedObservation[] = [];
   readonly signals: Record<string, number> = {};
   readonly unknownEventTypes = new Set<string>();
+  costUsd = 0;
+  toolMs = 0;
 
   consume(event: Record<string, unknown>, timestamp: string): void {
     const type = stringValue(event.type);
@@ -55,6 +57,7 @@ export class PiEventMapper {
     }
     if (type === "tool_execution_end") {
       const rawResult = event.result;
+      this.toolMs += numberValue(event.durationMs);
       this.observations.push({
         id: `obs_${this.observations.length + 1}`,
         ...(stringValue(event.toolCallId)
@@ -70,17 +73,29 @@ export class PiEventMapper {
       });
       return;
     }
-    if (type === "auto_retry_start" || type === "compaction_start") {
+    if (
+      type === "auto_retry_start" ||
+      type === "auto_retry_end" ||
+      type === "compaction_start" ||
+      type === "compaction_end" ||
+      type === "summarization_retry_scheduled"
+    ) {
       this.signals[type] = (this.signals[type] ?? 0) + 1;
       return;
     }
     if (
+      type === "agent_settled" ||
       type === "agent_start" ||
       type === "agent_end" ||
+      type === "entry_appended" ||
+      type === "queue_update" ||
+      type === "session_info_changed" ||
+      type === "thinking_level_changed" ||
       type === "turn_start" ||
       type === "turn_end" ||
       type === "message_start" ||
       type === "message_update" ||
+      type === "tool_execution_update" ||
       type === "session"
     ) {
       return;
@@ -95,6 +110,8 @@ export class PiEventMapper {
     const content = message.content ?? null;
 
     if (role === "assistant") {
+      const usageCost = objectValue(usage.cost);
+      this.costUsd += numberValue(usageCost.total);
       const id =
         stringValue(message.id) ||
         stringValue(event.messageId) ||
@@ -124,21 +141,6 @@ export class PiEventMapper {
       return;
     }
 
-    if (role === "toolResult" || role === "tool") {
-      this.observations.push({
-        id:
-          stringValue(message.toolCallId) ||
-          `obs_${this.observations.length + 1}`,
-        ...(stringValue(message.toolCallId)
-          ? { actionId: stringValue(message.toolCallId) }
-          : {}),
-        kind: message.isError === true ? "tool_error" : "tool_result",
-        content:
-          typeof content === "string" ? content : JSON.stringify(content ?? null),
-        data: { content },
-        occurredAt: timestamp,
-      });
-    }
   }
 }
 
@@ -155,4 +157,3 @@ function stringValue(value: unknown): string {
 function numberValue(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
-

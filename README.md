@@ -1,8 +1,9 @@
 # AgentRL Studio
 
 AgentRL Studio 是 Agent、环境、Reward、轨迹和训练框架之间的控制层与数据层。
-当前仓库提供阶段一的可运行 MVP：可复现 Rollout、标准 `Episode`、确定性
-Verifier、内容寻址产物、PostgreSQL outbox、pg-boss 和独立 Pi / Python Worker。
+当前仓库已经完成阶段一：可复现 Rollout、Harbor 导入、真实 Pi 1.12 Harness、
+per-rollout Docker Sandbox、标准 `Episode`、确定性 Reward、PostgreSQL outbox、
+pg-boss、MinIO/S3、TypeScript CLI 和基础 Web UI。
 
 ## 架构
 
@@ -36,21 +37,22 @@ ConnectRPC 客户端而不改变领域对象。
 
 | 层 | 已实现 |
 |---|---|
-| 控制面 | Fastify REST、RBAC 令牌边界、项目/任务/实验/模型/Verifier 注册、Rollout 状态机、SSE |
+| 控制面 | Fastify REST、RBAC 令牌边界、Harbor 原子导入、Rollout 状态机、SSE |
 | 持久化 | Drizzle schema、SQL migration、PostgreSQL、事务 outbox、pg-boss 队列 |
 | 存储 | 本地文件系统与 S3/MinIO 两种内容寻址 Adapter |
-| Pi Worker | HTTP 租约、Docker per-rollout Sandbox、事件归一到 Episode、原始 Session、最终状态归档 |
+| Pi Worker | Pi 1.12 JSON 事件、模型配置注入、Docker per-rollout Sandbox、真实 Session、最终状态归档 |
 | Python Worker | 下载状态、防路径穿越解包、运行确定性命令 Verifier、上传 Reward |
 | 环境与数据 | Harbor 本地任务包导入、Episode/Reward schema、带血缘的确定性 JSONL 导出 |
 | 训练适配层 | 能力声明、`TrainerBackend` 接口、库级 `AgentLightningBridge`；未安装时 fail closed |
 | Web | 真实 API 驱动的 Rollout ledger、证据栏、SSE 事件流和 Rollout 提交 |
+| CLI | Harbor 导入、实验创建、Rollout 创建/查询/等待/取消、端到端 smoke |
 
 Agent Lightning 的实际训练桥接、Harbor CLI 导入和 GPU 模型服务属于下一阶段；
 当前不会把未安装的后端伪装成可用。
 
 ## 本地启动
 
-要求 Node.js 22、pnpm 9、Python 3.12、Docker Compose。
+要求 Node.js 22.19+、pnpm 9、Python 3.12、Docker Compose。
 
 ```bash
 cp .env.example .env
@@ -62,18 +64,48 @@ docker compose up --build
 `examples/tasks/calculator`，模型端点指向 `host.docker.internal:8000/v1`；
 请先启动 vLLM 或 SGLang 的 OpenAI-compatible endpoint。
 
-没有模型服务时，可以运行仓库自带的 Pi-compatible smoke harness。它只用于
-验证控制面、Sandbox、轨迹和 Verifier 闭环：
+可以显式使用 `pi-coding-agent` 1.12，也可以在没有 GPU 时切换到兼容事件协议的
+smoke harness。smoke harness 只用于验证平台闭环：
 
 ```bash
 export AGENTRL_PI_EXECUTABLE=node
 export AGENTRL_PI_ARGS_JSON='["/opt/agentrl/pi-compatible-smoke.mjs"]'
 export AGENTRL_SANDBOX_NETWORK=none
-docker compose up --build
+docker compose up --build -d
+
+export AGENTRL_API_URL=http://localhost:4000
+export AGENTRL_API_TOKEN=agentrl-local-api-token
+export AGENTRL_PYTHON=python3
+pnpm smoke:stage1
 ```
 
 macOS Docker Desktop 若使用用户级 socket，请在 `.env` 中设置
 `AGENTRL_DOCKER_SOCKET`。
+
+`smoke:stage1` 会原子导入 `examples/harbor-tasks/fix-calculator`，创建 Rollout，
+等待 Worker 完成，并下载最终 Episode 断言确定性 Reward 为 1。设置自定义
+`AGENTRL_SMOKE_MODEL_ENDPOINT` 可切换模型端点。
+
+## CLI
+
+```bash
+export AGENTRL_API_URL=http://localhost:4000
+export AGENTRL_API_TOKEN=agentrl-local-api-token
+
+pnpm agentrl health
+pnpm agentrl harbor import examples/harbor-tasks/fix-calculator --project prj_local
+pnpm agentrl experiment create \
+  --id exp_harbor_smoke \
+  --project prj_local \
+  --name "Harbor smoke experiment"
+pnpm agentrl rollout create \
+  --task tsk_harbor_calculator_v1 \
+  --experiment exp_harbor_smoke \
+  --model mdl_local_openai_v1
+pnpm agentrl rollout watch <rollout-id>
+```
+
+CLI 输出稳定 JSON，适合脚本消费；`rollout list`、`get` 和 `cancel` 使用相同 API。
 
 ## 开发与测试
 
@@ -118,6 +150,7 @@ packages/domain/          TypeScript 领域模型与内容哈希
 packages/adapter-api/     Adapter / Worker 协议
 packages/job-queue/       pg-boss Adapter
 python/agentrl/           轨迹、Reward、数据集和训练适配边界
+apps/cli/                 TypeScript CLI 与阶段一 smoke runner
 proto/agentrl/v1/         固定内部协议
 ```
 

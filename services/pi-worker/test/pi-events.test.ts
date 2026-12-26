@@ -11,7 +11,11 @@ describe("PiEventMapper", () => {
         message: {
           role: "assistant",
           id: "msg_1",
-          usage: { input: 20, output: 8 },
+          usage: {
+            input: 20,
+            output: 8,
+            cost: { total: 0.012 },
+          },
           content: [{ type: "text", text: "Running tests" }],
         },
       },
@@ -31,6 +35,7 @@ describe("PiEventMapper", () => {
         type: "tool_execution_end",
         toolCallId: "tool_1",
         result: { output: "1 passed" },
+        durationMs: 35,
       },
       at,
     );
@@ -38,6 +43,7 @@ describe("PiEventMapper", () => {
     expect(mapper.calls[0]?.inputTokens).toBe(20);
     expect(mapper.actions[0]?.name).toBe("bash");
     expect(mapper.observations[0]?.actionId).toBe("tool_1");
+    expect(mapper.costUsd).toBeCloseTo(0.012);
+    expect(mapper.toolMs).toBe(35);
   });
 });
-

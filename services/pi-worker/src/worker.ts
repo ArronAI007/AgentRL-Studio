@@ -12,6 +12,11 @@ import {
 } from "./internal-client.js";
 import { PiEventMapper } from "./pi-events.js";
 import {
+  buildPiArguments,
+  buildTaskPrompt,
+  preparePiRuntime,
+} from "./pi-runtime.js";
+import {
   archiveDirectory,
   listFiles,
   prepareWorkspace,
@@ -108,8 +113,14 @@ export class PiWorker {
 
     try {
       const sessionDir = path.join(workspace.root, ".agentrl");
-      const rawSessionPath = path.join(sessionDir, "pi-session.ndjson");
+      const agentDir = path.join(sessionDir, "pi-agent");
+      const piSessionDir = path.join(sessionDir, "pi-sessions");
+      const eventsPath = path.join(sessionDir, "pi-events.ndjson");
       const finalStatePath = path.join(workspace.root, ".agentrl-final-state.tar.gz");
+      await preparePiRuntime(
+        { agentDir, sessionDir: piSessionDir },
+        context,
+      );
       const mapper = new PiEventMapper();
       let malformedLines = 0;
       const startedAt = new Date().toISOString();
@@ -117,9 +128,17 @@ export class PiWorker {
 
       const executable =
         this.options.piExecutable ?? context.harness.executable;
-      const args = withJsonMode(
-        this.options.piArgs ?? context.harness.defaultArgs,
-      );
+      const args = this.options.piArgs && this.options.piArgs.length > 0
+        ? withJsonMode(this.options.piArgs)
+        : [
+            ...buildPiArguments(
+              context.harness.defaultArgs,
+              context.model.model,
+            ),
+            buildTaskPrompt(context),
+          ];
+      const modelApiKey =
+        this.options.modelApiKey ?? process.env.OPENAI_API_KEY ?? "agentrl-local";
       const sandboxed = buildSandboxedCommand({
         sandbox: this.options.sandbox,
         workspaceRoot: workspace.root,
@@ -137,10 +156,15 @@ export class PiWorker {
           AGENTRL_MODEL_PROVIDER: context.model.provider,
           AGENTRL_MODEL_BASE_URL: context.model.baseUrl,
           AGENTRL_MODEL_NAME: context.model.model,
+          AGENTRL_MODEL_API_KEY: modelApiKey,
           PI_MODEL_BASE_URL: context.model.baseUrl,
           PI_MODEL: context.model.model,
-          PI_MODEL_API_KEY:
-            this.options.modelApiKey ?? process.env.OPENAI_API_KEY ?? "",
+          PI_MODEL_API_KEY: modelApiKey,
+          PI_CODING_AGENT_DIR: agentDir,
+          PI_CODING_AGENT_SESSION_DIR: piSessionDir,
+          PI_OFFLINE: "1",
+          PI_TELEMETRY: "0",
+          PI_SKIP_VERSION_CHECK: "1",
           OPENAI_BASE_URL: context.model.baseUrl,
           ...(this.options.modelApiKey
             ? { OPENAI_API_KEY: this.options.modelApiKey }
@@ -170,12 +194,12 @@ export class PiWorker {
       const completedAt = new Date().toISOString();
 
       await writeFile(
-        rawSessionPath,
+        eventsPath,
         eventLines.length > 0 ? `${eventLines.join("\n")}\n` : result.stdout,
         "utf8",
       );
-      const rawSession = await this.options.api.uploadArtifact(
-        await readFile(rawSessionPath),
+      const eventArtifact = await this.options.api.uploadArtifact(
+        await readFile(eventsPath),
         "application/x-ndjson",
       );
       const stderrArtifact = await this.options.api.uploadArtifact(
@@ -185,9 +209,21 @@ export class PiWorker {
 
       if (result.exitCode !== 0) {
         throw new Error(
-          `Pi exited with code ${result.exitCode ?? "null"} (raw session ${rawSession.digest})`,
+          `Pi exited with code ${result.exitCode ?? "null"} (events ${eventArtifact.digest})`,
         );
       }
+
+      const sessionArtifacts = [];
+      for (const sessionFile of await listSessionFiles(piSessionDir)) {
+        sessionArtifacts.push(
+          await this.options.api.uploadArtifact(
+            await readFile(sessionFile),
+            "application/x-ndjson",
+          ),
+        );
+      }
+      const rawSessionArtifactDigest =
+        sessionArtifacts[0]?.digest ?? eventArtifact.digest;
 
       const generatedArtifacts = [];
       for (const relativePath of await listArtifactPaths(workspace.artifactsDir)) {
@@ -225,8 +261,9 @@ export class PiWorker {
         observations: mapper.observations,
         signals,
         artifacts: [
-          rawSession,
+          eventArtifact,
           stderrArtifact,
+          ...sessionArtifacts,
           stateArtifact,
           ...generatedArtifacts,
         ],
@@ -234,7 +271,14 @@ export class PiWorker {
         durationMs: result.durationMs,
         startedAt,
         completedAt,
-        evidenceRefs: [rawSession.digest, stderrArtifact.digest, stateArtifact.digest],
+        evidenceRefs: [
+          eventArtifact.digest,
+          stderrArtifact.digest,
+          ...sessionArtifacts.map((artifact) => artifact.digest),
+          stateArtifact.digest,
+        ],
+        costUsd: mapper.costUsd,
+        toolMs: mapper.toolMs,
       });
       const episodeBytes = Buffer.from(JSON.stringify(episode), "utf8");
       const episodeArtifact = await this.options.api.uploadArtifact(
@@ -245,7 +289,7 @@ export class PiWorker {
       return {
         rolloutId,
         episodeArtifactDigest: episodeArtifact.digest,
-        rawSessionArtifactDigest: rawSession.digest,
+        rawSessionArtifactDigest,
         finalStateDigest: stateDigest,
         finalStateArtifactDigest: stateArtifact.digest,
         durationMs: result.durationMs,
@@ -269,6 +313,12 @@ function withJsonMode(defaultArgs: string[]): string[] {
 
 async function listArtifactPaths(root: string): Promise<string[]> {
   return (await listFiles(root)).map((file) => file.path);
+}
+
+async function listSessionFiles(root: string): Promise<string[]> {
+  return (await listFiles(root))
+    .map((file) => path.join(root, file.path))
+    .filter((file) => file.endsWith(".jsonl"));
 }
 
 function mediaTypeFor(filePath: string): string {

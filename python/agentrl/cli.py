@@ -26,7 +26,7 @@ def main() -> None:
     harbor = subcommands.add_parser("import-harbor")
     harbor.add_argument("path", type=Path)
     harbor.add_argument("--project-id", required=True)
-    harbor.add_argument("--id", required=True, dest="environment_id")
+    harbor.add_argument("--id", dest="environment_id")
     harbor.add_argument("--version", required=True)
     harbor.add_argument("--created-by", required=True)
     harbor.add_argument("--source")

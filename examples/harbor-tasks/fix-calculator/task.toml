@@ -1,0 +1,18 @@
+id = "tsk_harbor_calculator_v1"
+version = "1.0.0"
+name = "Fix calculator through Harbor import"
+description = "Import a local Harbor task package and repair calculator division."
+environment = "harbor"
+workspace = "workspace"
+test_timeout_seconds = 120
+test_command = [
+  "python3",
+  "-m",
+  "unittest",
+  "discover",
+  "-s",
+  "tests",
+  "-p",
+  "test_*.py",
+]
+
