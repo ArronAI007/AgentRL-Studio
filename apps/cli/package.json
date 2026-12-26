@@ -11,6 +11,7 @@
     "dev": "tsx src/index.ts",
     "smoke:stage1": "tsx src/smoke.ts",
     "smoke:stage2": "tsx src/smoke-stage2.ts",
+    "smoke:stage3": "tsx src/smoke-stage3.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"

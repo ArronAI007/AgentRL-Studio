@@ -100,3 +100,47 @@ message ExperimentComparison {
   double mean_reward_delta = 5;
   double pass_rate_delta = 6;
 }
+
+message EnvironmentVersion {
+  string id = 1;
+  string project_id = 2;
+  string version = 3;
+  string digest = 4;
+  string provider = 5;
+  string source = 6;
+  google.protobuf.Struct spec = 7;
+  string created_by = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message AdapterCapability {
+  string id = 1;
+  string version = 2;
+  string kind = 3;
+  map<string, bool> capabilities = 4;
+  string runtime = 5;
+  bool available = 6;
+  string reason = 7;
+  bool requires_gpu = 8;
+}
+
+message FrameworkComparisonEntry {
+  TrainingRun training_run = 1;
+  EvaluationRun before = 2;
+  EvaluationRun after = 3;
+  double mean_reward_delta = 4;
+  double pass_rate_delta = 5;
+  bool comparable = 6;
+  double comparable_mean_reward = 7;
+  double comparable_pass_rate = 8;
+  int32 comparable_rollout_count = 9;
+  int32 rank = 10;
+}
+
+message FrameworkComparison {
+  string experiment_id = 1;
+  repeated string training_run_ids = 2;
+  repeated string common_task_version_ids = 3;
+  string task_set_digest = 4;
+  repeated FrameworkComparisonEntry entries = 5;
+}

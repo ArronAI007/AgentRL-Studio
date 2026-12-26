@@ -17,6 +17,7 @@ type Client = Pick<
   | "createRollout"
   | "cancelRollout"
   | "compareExperiment"
+  | "compareFrameworks"
   | "createEnvironment"
   | "createEvaluationRun"
   | "createTrainingRun"
@@ -120,6 +121,10 @@ export async function runCli(
     }
     if (group === "experiment" && action === "compare") {
       await experimentCompare(rest, { client, stdout });
+      return 0;
+    }
+    if (group === "experiment" && action === "compare-frameworks") {
+      await experimentCompareFrameworks(rest, { client, stdout });
       return 0;
     }
     if (group === "dataset") {
@@ -359,6 +364,35 @@ async function experimentCompare(
     await context.client.compareExperiment(
       experimentId,
       parsed.values["training-run"],
+    ),
+  );
+}
+
+async function experimentCompareFrameworks(
+  args: string[],
+  context: {
+    client: Client;
+    stdout: (line: string) => void;
+  },
+): Promise<void> {
+  const experimentId = args[0];
+  if (!experimentId || experimentId.startsWith("-")) {
+    throw new CliError(
+      "Usage: agentrl experiment compare-frameworks <experiment-id> [--training-runs <id,id>]",
+    );
+  }
+  const parsed = parseArgs({
+    args: args.slice(1),
+    options: { "training-runs": { type: "string" } },
+  });
+  await writeJson(
+    context.stdout,
+    await context.client.compareFrameworks(
+      experimentId,
+      parsed.values["training-runs"]
+        ?.split(",")
+        .map((value) => value.trim())
+        .filter(Boolean),
     ),
   );
 }
@@ -780,6 +814,7 @@ Usage:
   agentrl nemo-gym import <path> --project <id> [--version <version>]
   agentrl experiment create --id <id> --project <id> --name <name>
   agentrl experiment compare <experiment-id> [--training-run <id>]
+  agentrl experiment compare-frameworks <experiment-id> [--training-runs <id,id>]
   agentrl dataset export --id <id> --project <id> [--experiment <id>]
   agentrl dataset get <dataset-id>
   agentrl training create --id <id> --project <id> --experiment <id>

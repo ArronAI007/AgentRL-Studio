@@ -30,10 +30,11 @@ if (config.AGENTRL_ARTIFACT_STORE === "s3") {
   artifacts = new LocalArtifactStore(config.AGENTRL_ARTIFACT_ROOT);
 }
 
+const stage2 = new Stage2Service(db, pool, artifacts);
 const app = await buildApp({
   service: new ControlPlaneService(db, pool),
-  stage2: new Stage2Service(db, pool, artifacts),
-  stage3: new Stage3Service(db),
+  stage2,
+  stage3: new Stage3Service(db, stage2),
   queue,
   artifacts,
   apiToken: config.AGENTRL_API_TOKEN,

@@ -502,6 +502,18 @@ export async function buildApp(
       request.query.trainingRunId,
     );
   });
+  app.get<{
+    Params: { id: string };
+    Querystring: { trainingRunIds?: string };
+  }>("/v1/experiments/:id/frameworks", async (request) => {
+    return dependencies.stage3.compareFrameworks(
+      request.params.id,
+      request.query.trainingRunIds
+        ?.split(",")
+        .map((value) => value.trim())
+        .filter(Boolean),
+    );
+  });
 
   app.get<{ Querystring: { projectId?: string } }>(
     "/v1/rollouts",

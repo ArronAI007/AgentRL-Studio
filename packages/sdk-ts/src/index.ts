@@ -275,6 +275,19 @@ export class AgentRLClient {
     );
   }
 
+  async compareFrameworks(
+    experimentId: string,
+    trainingRunIds: string[] = [],
+  ): Promise<Record<string, unknown>> {
+    const query =
+      trainingRunIds.length > 0
+        ? `?trainingRunIds=${encodeURIComponent(trainingRunIds.join(","))}`
+        : "";
+    return this.#request(
+      `/v1/experiments/${encodeURIComponent(experimentId)}/frameworks${query}`,
+    );
+  }
+
   async cancelRollout(id: string): Promise<Rollout> {
     return this.#request(`/v1/rollouts/${encodeURIComponent(id)}/cancel`, {
       method: "POST",

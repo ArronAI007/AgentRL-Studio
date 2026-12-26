@@ -1,9 +1,8 @@
 # AgentRL Studio
 
 AgentRL Studio 是 Agent、环境、Reward、轨迹和训练框架之间的控制层与数据层。
-当前仓库已经完成阶段一，并开始实施阶段二：Dataset 内容寻址导出、
-TrainingRun、EvaluationRun、训练前后比较，以及真实 Agent Lightning 1.0.4
-Gateway / Local Controller / Proxy 桥接。
+当前仓库已经完成阶段一、阶段二，并完成阶段三基础闭环：多训练后端适配层、
+能力矩阵、NeMo Gym 环境清单导入，以及基于共同任务集的跨框架比较。
 
 ## 架构
 
@@ -45,6 +44,7 @@ ConnectRPC 客户端而不改变领域对象。
 | 环境与数据 | Harbor 本地任务包导入、Episode/Reward schema、带血缘的确定性 JSONL 导出 |
 | 训练适配层 | Agent Lightning 1.0.4 官方 client/schema、Gateway Bridge、独立 Training Worker |
 | 阶段二 | Dataset 导出、TrainingRun 租约/指标、EvaluationRun、before/after comparison |
+| 阶段三 | rLLM / verl / SkyRL / AReaL 隔离适配、NeMo Gym、能力矩阵、跨框架比较 |
 | Web | 真实 API 驱动的 Rollout ledger、证据栏、SSE 事件流和 Rollout 提交 |
 | CLI | Harbor 导入、实验创建、Rollout 创建/查询/等待/取消、端到端 smoke |
 
@@ -152,6 +152,20 @@ Training Worker 使用 Agent Lightning 官方 `AgentLightningSyncClient` 和 sch
 CPU profile 验证 Gateway、Controller、Proxy、数据集和状态回传；实际
 `agentlightning.verl` + verl + vLLM GPU 权重更新需要独立 CUDA profile 和模型权重。
 
+## 阶段三：多后端与跨框架比较
+
+```bash
+pnpm agentrl adapters
+pnpm agentrl nemo-gym import examples/nemo-gym/calculator --project prj_local
+pnpm agentrl experiment compare-frameworks exp_harbor_smoke \
+  --training-runs trn_agent,trn_rllm
+```
+
+rLLM、verl、SkyRL Train 和 AReaL 以固定版本 Adapter + `FrameworkBridge`
+接入，各自运行在独立 Python/CUDA 环境，不共享控制面依赖。默认 Compose 中
+未安装对应 Bridge 时会 fail closed，不会伪造训练成功。完整边界见
+[`docs/stage3.md`](docs/stage3.md)。
+
 ## 开发与测试
 
 ```bash
@@ -193,11 +207,12 @@ services/pi-worker/       Pi Harness、Docker Sandbox、Episode 归一化
 services/harness-worker/  通用子进程运行器
 services/agent-lightning/ Agent Lightning 1.0.4 Gateway / Local Controller
 services/agent-lightning-worker/ 独立 Training Worker 环境
+examples/nemo-gym/       NeMo Gym 环境清单适配样例
 packages/domain/          TypeScript 领域模型与内容哈希
 packages/adapter-api/     Adapter / Worker 协议
 packages/job-queue/       pg-boss Adapter
 python/agentrl/           轨迹、Reward、数据集和训练适配边界
-apps/cli/                 TypeScript CLI、阶段一与阶段二 smoke runner
+apps/cli/                 TypeScript CLI、阶段一至阶段三 smoke runner
 proto/agentrl/v1/         固定内部协议
 ```
 

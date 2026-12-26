@@ -16,6 +16,7 @@
     "proto:generate": "buf generate",
     "smoke:stage1": "pnpm --filter @agentrl/cli smoke:stage1",
     "smoke:stage2": "pnpm --filter @agentrl/cli smoke:stage2",
+    "smoke:stage3": "pnpm --filter @agentrl/cli smoke:stage3",
     "agentrl": "pnpm --filter @agentrl/cli start",
     "test": "pnpm -r test",
     "typecheck": "pnpm build:libs && pnpm -r typecheck"

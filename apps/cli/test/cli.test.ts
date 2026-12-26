@@ -97,6 +97,7 @@ function client() {
     createEvaluationRun: vi.fn(),
     getEvaluationRun: vi.fn(),
     compareExperiment: vi.fn(async () => ({ delta: {} })),
+    compareFrameworks: vi.fn(async () => ({ entries: [] })),
   };
 }
 
@@ -282,5 +283,28 @@ describe("CLI", () => {
       }),
     );
     expect(JSON.parse(output[0] ?? "{}").provider).toBe("nemo_gym");
+  });
+
+  it("compares training backends on a common task set", async () => {
+    const fakeClient = client();
+    const output: string[] = [];
+
+    const code = await runCli(
+      [
+        "experiment",
+        "compare-frameworks",
+        "exp_local",
+        "--training-runs",
+        "trn_agent,trn_rllm",
+      ],
+      { client: fakeClient, stdout: (line) => output.push(line) },
+    );
+
+    expect(code).toBe(0);
+    expect(fakeClient.compareFrameworks).toHaveBeenCalledWith("exp_local", [
+      "trn_agent",
+      "trn_rllm",
+    ]);
+    expect(JSON.parse(output[0] ?? "{}").entries).toEqual([]);
   });
 });
