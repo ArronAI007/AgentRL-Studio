@@ -63,6 +63,11 @@ export function unauthorized(): Response {
 }
 
 export function proxyError(response: Response, body: string): Response {
+  try {
+    return Response.json(JSON.parse(body), { status: response.status });
+  } catch {
+    // Preserve non-JSON failures as a readable message.
+  }
   return Response.json(
     { error: { code: "control_api_error", message: body } },
     { status: response.status },

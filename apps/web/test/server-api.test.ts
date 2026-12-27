@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   controlApi,
+  proxyError,
   sessionCookieName,
   sessionToken,
   unauthorized,
@@ -48,5 +49,36 @@ describe("web server API session", () => {
     expect(sessionToken(request)).toBe("token/value");
     expect(sessionToken(new Request("http://localhost/api/overview"))).toBeNull();
     expect(unauthorized().status).toBe(401);
+  });
+
+  it("preserves structured Control API errors without double encoding", async () => {
+    const error = {
+      error: {
+        code: "invalid_experiment",
+        message: "Experiment belongs to another project",
+      },
+    };
+    const response = proxyError(
+      new Response(null, { status: 400 }),
+      JSON.stringify(error),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual(error);
+  });
+
+  it("wraps non-JSON upstream failures as text", async () => {
+    const response = proxyError(
+      new Response(null, { status: 502 }),
+      "upstream unavailable",
+    );
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "control_api_error",
+        message: "upstream unavailable",
+      },
+    });
   });
 });
