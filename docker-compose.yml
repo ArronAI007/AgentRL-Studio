@@ -212,7 +212,6 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       AGENTRL_API_URL: http://api:4000
-      AGENTRL_API_TOKEN: ${AGENTRL_API_TOKEN:-agentrl-local-api-token}
     depends_on:
       api:
         condition: service_healthy

@@ -1,14 +1,23 @@
-import { controlApi, proxyError } from "@/lib/server-api";
+import {
+  controlApi,
+  proxyError,
+  sessionToken,
+  unauthorized,
+} from "@/lib/server-api";
 import type { Overview } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
+  const token = sessionToken(request);
+  if (!token) {
+    return unauthorized();
+  }
   const responses = await Promise.all([
-    controlApi("/v1/tasks"),
-    controlApi("/v1/experiments"),
-    controlApi("/v1/models"),
-    controlApi("/v1/rollouts"),
+    controlApi(token, "/v1/tasks"),
+    controlApi(token, "/v1/experiments"),
+    controlApi(token, "/v1/models"),
+    controlApi(token, "/v1/rollouts"),
   ]);
   for (const response of responses) {
     if (!response.ok) {
@@ -27,4 +36,3 @@ export async function GET(): Promise<Response> {
   };
   return Response.json(overview);
 }
-

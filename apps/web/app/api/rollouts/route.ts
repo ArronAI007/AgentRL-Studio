@@ -1,8 +1,17 @@
-import { controlApi, proxyError } from "@/lib/server-api";
+import {
+  controlApi,
+  proxyError,
+  sessionToken,
+  unauthorized,
+} from "@/lib/server-api";
 
 export async function POST(request: Request): Promise<Response> {
+  const token = sessionToken(request);
+  if (!token) {
+    return unauthorized();
+  }
   const payload = await request.json();
-  const response = await controlApi("/v1/rollouts", {
+  const response = await controlApi(token, "/v1/rollouts", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
@@ -12,4 +21,3 @@ export async function POST(request: Request): Promise<Response> {
   }
   return Response.json(await response.json(), { status: 201 });
 }
-

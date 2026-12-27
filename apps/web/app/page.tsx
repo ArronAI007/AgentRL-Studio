@@ -34,9 +34,20 @@ export default function HomePage() {
   const [modelId, setModelId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [token, setToken] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authenticating, setAuthenticating] = useState(false);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/overview", { cache: "no-store" });
+    if (response.status === 401) {
+      setAuthenticated(false);
+      setOverview(null);
+      setSelectedId(null);
+      setEvents([]);
+      return;
+    }
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as
         | { error?: { message?: string } }
@@ -44,6 +55,7 @@ export default function HomePage() {
       throw new Error(body?.error?.message ?? `Request failed: ${response.status}`);
     }
     const next = (await response.json()) as Overview;
+    setAuthenticated(true);
     setOverview(next);
     setError(null);
     setSelectedId((current) => {
@@ -61,6 +73,9 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    if (authenticated === false) {
+      return;
+    }
     void refresh().catch((caught: unknown) => {
       setError(caught instanceof Error ? caught.message : String(caught));
     });
@@ -68,7 +83,7 @@ export default function HomePage() {
       void refresh().catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [refresh]);
+  }, [authenticated, refresh]);
 
   const selected = useMemo(
     () => overview?.rollouts.find((rollout) => rollout.id === selectedId) ?? null,
@@ -80,7 +95,7 @@ export default function HomePage() {
 
   useEffect(() => {
     setEvents([]);
-    if (!selectedId) {
+    if (authenticated !== true || !selectedId) {
       return;
     }
     const source = new EventSource(
@@ -99,7 +114,41 @@ export default function HomePage() {
       source.addEventListener(type, onEvent as EventListener);
     }
     return () => source.close();
-  }, [refresh, selectedId]);
+  }, [authenticated, refresh, selectedId]);
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthenticating(true);
+    setAuthError(null);
+    try {
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as
+          | { error?: { message?: string } }
+          | null;
+        throw new Error(body?.error?.message ?? `Sign in failed: ${response.status}`);
+      }
+      setToken("");
+      await refresh();
+    } catch (caught) {
+      setAuthError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setAuthenticating(false);
+    }
+  }
+
+  async function signOut() {
+    await fetch("/api/session", { method: "DELETE" });
+    setAuthenticated(false);
+    setOverview(null);
+    setSelectedId(null);
+    setEvents([]);
+    setError(null);
+  }
 
   async function createRollout() {
     if (!overview || !modelId) {
@@ -157,6 +206,73 @@ export default function HomePage() {
     ? rollouts.findIndex((rollout) => rollout.id === selected.id) + 1
     : 0;
 
+  if (authenticated !== true) {
+    return (
+      <main className="min-h-screen border-t-[6px] border-swiss-red bg-neutral text-ink">
+        <div className="mx-auto grid min-h-screen max-w-[980px] grid-cols-12 px-5 md:px-8">
+          <section className="col-span-12 self-center border-x border-line bg-paper">
+            <div className="grid grid-cols-12 gap-px">
+              <div className="col-span-12 border-b border-line p-6 md:col-span-7 md:border-b-0 md:border-r md:p-10">
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
+                  Control plane
+                </p>
+                <h1 className="mt-4 text-5xl font-bold leading-[0.9] tracking-[-0.055em] md:text-7xl">
+                  AgentRL
+                  <br />
+                  Studio
+                </h1>
+                <p className="mt-6 max-w-md text-lg leading-tight">
+                  Sign in with the API token issued for your role and project.
+                </p>
+              </div>
+              <div className="col-span-12 p-6 md:col-span-5 md:p-10">
+                {authenticated === null ? (
+                  <p className="text-sm font-bold">Checking session…</p>
+                ) : (
+                  <form onSubmit={(event) => void signIn(event)}>
+                    <label
+                      htmlFor="api-token"
+                      className="block text-[11px] font-bold uppercase tracking-[0.16em] text-muted"
+                    >
+                      API token
+                    </label>
+                    <input
+                      id="api-token"
+                      type="password"
+                      value={token}
+                      onChange={(event) => setToken(event.target.value)}
+                      autoComplete="off"
+                      required
+                      className="mt-2 w-full border border-ink bg-paper px-3 py-3 font-mono text-sm"
+                    />
+                    <p className="mt-3 text-xs leading-5 text-muted">
+                      The token is stored in an HttpOnly browser session.
+                    </p>
+                    {authError ? (
+                      <p
+                        role="alert"
+                        className="mt-4 text-sm font-bold text-swiss-red"
+                      >
+                        {authError}
+                      </p>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={authenticating}
+                      className="mt-5 w-full bg-swiss-red px-4 py-3 text-left text-sm font-bold text-white disabled:bg-line"
+                    >
+                      {authenticating ? "Signing in…" : "Sign in"}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen border-t-[6px] border-swiss-red bg-neutral text-ink">
       <header className="grid-surface border-b border-line bg-paper">
@@ -184,6 +300,15 @@ export default function HomePage() {
               label="Mean reward"
               value={averageReward === null ? "—" : averageReward.toFixed(2)}
             />
+          </div>
+          <div className="col-span-12 flex justify-end">
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="text-xs font-bold underline underline-offset-4"
+            >
+              Sign out
+            </button>
           </div>
         </div>
       </header>

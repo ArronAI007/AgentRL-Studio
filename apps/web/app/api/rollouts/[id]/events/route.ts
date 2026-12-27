@@ -1,4 +1,8 @@
-import { controlApi } from "@/lib/server-api";
+import {
+  controlApi,
+  sessionToken,
+  unauthorized,
+} from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";
 
@@ -6,9 +10,14 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  const token = sessionToken(request);
+  if (!token) {
+    return unauthorized();
+  }
   const { id } = await context.params;
   const lastEventId = request.headers.get("last-event-id");
   const response = await controlApi(
+    token,
     `/v1/rollouts/${encodeURIComponent(id)}/events`,
     {
       headers: lastEventId ? { "last-event-id": lastEventId } : {},
