@@ -31,6 +31,8 @@ export default function HomePage() {
   const [token, setToken] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authenticating, setAuthenticating] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [stale, setStale] = useState(false);
 
   const refresh = useCallback(async (projectId = selectedProjectId) => {
     const activeProjectId =
@@ -47,6 +49,8 @@ export default function HomePage() {
       setOverview(null);
       setSelectedId(null);
       setEvents([]);
+      setStale(false);
+      setLastUpdatedAt(null);
       return;
     }
     if (!response.ok) {
@@ -60,6 +64,8 @@ export default function HomePage() {
     setOverview(next);
     setSelectedProjectId(next.projectId);
     setError(null);
+    setStale(false);
+    setLastUpdatedAt(new Date());
     setSelectedId((current) => {
       if (current && next.rollouts.some((rollout) => rollout.id === current)) {
         return current;
@@ -74,18 +80,21 @@ export default function HomePage() {
     });
   }, [selectedProjectId]);
 
+  const reportRefreshError = useCallback((caught: unknown) => {
+    setStale(true);
+    setError(caught instanceof Error ? caught.message : String(caught));
+  }, []);
+
   useEffect(() => {
     if (authenticated === false) {
       return;
     }
-    void refresh().catch((caught: unknown) => {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    });
+    void refresh().catch(reportRefreshError);
     const timer = window.setInterval(() => {
-      void refresh().catch(() => undefined);
+      void refresh().catch(reportRefreshError);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [authenticated, refresh]);
+  }, [authenticated, refresh, reportRefreshError]);
 
   const selected = useMemo(
     () => overview?.rollouts.find((rollout) => rollout.id === selectedId) ?? null,
@@ -117,13 +126,13 @@ export default function HomePage() {
           ? current
           : [...current, parsed],
       );
-      void refresh().catch(() => undefined);
+      void refresh().catch(reportRefreshError);
     };
     for (const type of rolloutEventTypes) {
       source.addEventListener(type, onEvent as EventListener);
     }
     return () => source.close();
-  }, [authenticated, refresh, selectedId]);
+  }, [authenticated, refresh, reportRefreshError, selectedId]);
 
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -159,6 +168,8 @@ export default function HomePage() {
     setModelId("");
     setEvents([]);
     setError(null);
+    setStale(false);
+    setLastUpdatedAt(null);
     const url = new URL(window.location.href);
     url.searchParams.set("projectId", projectId);
     window.history.replaceState(null, "", url);
@@ -336,6 +347,11 @@ export default function HomePage() {
                 <option value="">No project available</option>
               )}
             </select>
+            <p className="mt-2 text-[10px] text-muted">
+              {lastUpdatedAt
+                ? `Updated ${lastUpdatedAt.toLocaleTimeString()}`
+                : "Waiting for first update"}
+            </p>
           </div>
           <div className="col-span-12 mt-8 grid grid-cols-3 gap-4 md:col-span-3 md:mt-0">
             <Metric label="Tasks" value={overview?.tasks.length ?? 0} />
@@ -348,7 +364,19 @@ export default function HomePage() {
         </div>
       </header>
 
-      {error ? (
+      {stale ? (
+        <div
+          role="alert"
+          className="border-b border-swiss-red bg-paper px-5 py-3 text-sm font-bold text-swiss-red md:px-8"
+        >
+          Control API connection interrupted.{" "}
+          {lastUpdatedAt
+            ? `Showing data from ${lastUpdatedAt.toLocaleString()}.`
+            : "No fresh data has been received."}{" "}
+          Retrying every two seconds.
+          {error ? ` ${error}` : ""}
+        </div>
+      ) : error ? (
         <div
           role="alert"
           className="border-b border-swiss-red bg-paper px-5 py-3 text-sm font-bold text-swiss-red md:px-8"
