@@ -20,6 +20,7 @@
     "smoke:stage4": "pnpm --filter @agentrl/cli smoke:stage4",
     "agentrl": "pnpm --filter @agentrl/cli start",
     "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @agentrl/web test:e2e",
     "typecheck": "pnpm build:libs && pnpm -r typecheck"
   },
   "devDependencies": {

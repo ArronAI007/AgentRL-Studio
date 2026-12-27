@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StudioNavigation } from "@/components/studio-navigation";
 import { rolloutEventTypes } from "@/lib/rollout-events";
 import type {
@@ -33,13 +33,22 @@ export default function HomePage() {
   const [authenticating, setAuthenticating] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [stale, setStale] = useState(false);
+  const selectedProjectRef = useRef<string | null>(null);
 
   const refresh = useCallback(async (projectId = selectedProjectId) => {
     const activeProjectId =
       projectId ??
+      selectedProjectRef.current ??
       (typeof window === "undefined"
         ? null
         : new URLSearchParams(window.location.search).get("projectId"));
+    if (
+      activeProjectId &&
+      selectedProjectRef.current &&
+      activeProjectId !== selectedProjectRef.current
+    ) {
+      return;
+    }
     const query = activeProjectId
       ? `?projectId=${encodeURIComponent(activeProjectId)}`
       : "";
@@ -49,6 +58,7 @@ export default function HomePage() {
       setOverview(null);
       setSelectedId(null);
       setEvents([]);
+      selectedProjectRef.current = null;
       setStale(false);
       setLastUpdatedAt(null);
       return;
@@ -60,8 +70,16 @@ export default function HomePage() {
       throw new Error(body?.error?.message ?? `Request failed: ${response.status}`);
     }
     const next = (await response.json()) as Overview;
+    if (
+      activeProjectId &&
+      selectedProjectRef.current &&
+      activeProjectId !== selectedProjectRef.current
+    ) {
+      return;
+    }
     setAuthenticated(true);
     setOverview(next);
+    selectedProjectRef.current = next.projectId;
     setSelectedProjectId(next.projectId);
     setError(null);
     setStale(false);
@@ -163,6 +181,7 @@ export default function HomePage() {
     if (projectId === selectedProjectId) {
       return;
     }
+    selectedProjectRef.current = projectId;
     setSelectedProjectId(projectId);
     setSelectedId(null);
     setModelId("");
