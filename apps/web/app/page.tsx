@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { StudioNavigation } from "@/components/studio-navigation";
+import { rolloutEventTypes } from "@/lib/rollout-events";
 import type {
   Overview,
   Rollout,
@@ -17,16 +19,6 @@ const statusLabel: Record<RolloutStatus, string> = {
   cancelled: "Cancelled",
 };
 
-const rolloutEventTypes = [
-  "rollout.queued",
-  "rollout.running",
-  "rollout.verifying",
-  "rollout.succeeded",
-  "rollout.failed",
-  "rollout.cancelled",
-  "rollout.retry_scheduled",
-];
-
 export default function HomePage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -41,8 +33,13 @@ export default function HomePage() {
   const [authenticating, setAuthenticating] = useState(false);
 
   const refresh = useCallback(async (projectId = selectedProjectId) => {
-    const query = projectId
-      ? `?projectId=${encodeURIComponent(projectId)}`
+    const activeProjectId =
+      projectId ??
+      (typeof window === "undefined"
+        ? null
+        : new URLSearchParams(window.location.search).get("projectId"));
+    const query = activeProjectId
+      ? `?projectId=${encodeURIComponent(activeProjectId)}`
       : "";
     const response = await fetch(`/api/overview${query}`, { cache: "no-store" });
     if (response.status === 401) {
@@ -153,16 +150,6 @@ export default function HomePage() {
     }
   }
 
-  async function signOut() {
-    await fetch("/api/session", { method: "DELETE" });
-    setAuthenticated(false);
-    setOverview(null);
-    setSelectedProjectId(null);
-    setSelectedId(null);
-    setEvents([]);
-    setError(null);
-  }
-
   function selectProject(projectId: string) {
     if (projectId === selectedProjectId) {
       return;
@@ -172,6 +159,9 @@ export default function HomePage() {
     setModelId("");
     setEvents([]);
     setError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set("projectId", projectId);
+    window.history.replaceState(null, "", url);
   }
 
   async function createRollout() {
@@ -305,6 +295,7 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen border-t-[6px] border-swiss-red bg-neutral text-ink">
+      <StudioNavigation projectId={selectedProjectId} />
       <header className="grid-surface border-b border-line bg-paper">
         <div className="mx-auto grid max-w-[1480px] grid-cols-12 gap-px px-5 py-6 md:px-8">
           <div className="col-span-12 md:col-span-4">
@@ -353,15 +344,6 @@ export default function HomePage() {
               label="Mean reward"
               value={averageReward === null ? "—" : averageReward.toFixed(2)}
             />
-          </div>
-          <div className="col-span-12 flex justify-end">
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="text-xs font-bold underline underline-offset-4"
-            >
-              Sign out
-            </button>
           </div>
         </div>
       </header>
