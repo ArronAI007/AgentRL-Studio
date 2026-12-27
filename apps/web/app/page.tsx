@@ -29,6 +29,7 @@ const rolloutEventTypes = [
 
 export default function HomePage() {
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [events, setEvents] = useState<RolloutEvent[]>([]);
   const [modelId, setModelId] = useState("");
@@ -39,8 +40,11 @@ export default function HomePage() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authenticating, setAuthenticating] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const response = await fetch("/api/overview", { cache: "no-store" });
+  const refresh = useCallback(async (projectId = selectedProjectId) => {
+    const query = projectId
+      ? `?projectId=${encodeURIComponent(projectId)}`
+      : "";
+    const response = await fetch(`/api/overview${query}`, { cache: "no-store" });
     if (response.status === 401) {
       setAuthenticated(false);
       setOverview(null);
@@ -57,6 +61,7 @@ export default function HomePage() {
     const next = (await response.json()) as Overview;
     setAuthenticated(true);
     setOverview(next);
+    setSelectedProjectId(next.projectId);
     setError(null);
     setSelectedId((current) => {
       if (current && next.rollouts.some((rollout) => rollout.id === current)) {
@@ -70,7 +75,7 @@ export default function HomePage() {
       }
       return next.models[0]?.id ?? "";
     });
-  }, []);
+  }, [selectedProjectId]);
 
   useEffect(() => {
     if (authenticated === false) {
@@ -89,9 +94,16 @@ export default function HomePage() {
     () => overview?.rollouts.find((rollout) => rollout.id === selectedId) ?? null,
     [overview, selectedId],
   );
-  const activeTask = overview?.tasks[0];
-  const activeExperiment = overview?.experiments[0];
-  const models = overview?.models ?? [];
+  const projectId = overview?.projectId;
+  const activeTask = projectId
+    ? overview?.tasks.find((task) => task.projectId === projectId)
+    : undefined;
+  const activeExperiment = projectId
+    ? overview?.experiments.find((experiment) => experiment.projectId === projectId)
+    : undefined;
+  const models = projectId
+    ? (overview?.models.filter((model) => model.projectId === projectId) ?? [])
+    : [];
 
   useEffect(() => {
     setEvents([]);
@@ -145,18 +157,36 @@ export default function HomePage() {
     await fetch("/api/session", { method: "DELETE" });
     setAuthenticated(false);
     setOverview(null);
+    setSelectedProjectId(null);
     setSelectedId(null);
     setEvents([]);
     setError(null);
   }
 
-  async function createRollout() {
-    if (!overview || !modelId) {
+  function selectProject(projectId: string) {
+    if (projectId === selectedProjectId) {
       return;
     }
-    const task = overview.tasks[0];
-    const experiment = overview.experiments[0];
-    const model = overview.models.find((item) => item.id === modelId);
+    setSelectedProjectId(projectId);
+    setSelectedId(null);
+    setModelId("");
+    setEvents([]);
+    setError(null);
+  }
+
+  async function createRollout() {
+    if (!overview?.projectId || !modelId) {
+      return;
+    }
+    const task = overview.tasks.find(
+      (item) => item.projectId === overview.projectId,
+    );
+    const experiment = overview.experiments.find(
+      (item) => item.projectId === overview.projectId,
+    );
+    const model = overview.models.find(
+      (item) => item.id === modelId && item.projectId === overview.projectId,
+    );
     if (!task || !experiment || !model) {
       return;
     }
@@ -292,6 +322,29 @@ export default function HomePage() {
               Versioned task rollouts, standard trajectories, deterministic
               rewards and training provenance in one ledger.
             </p>
+            <label
+              htmlFor="project"
+              className="mt-6 block text-[10px] font-bold uppercase tracking-[0.14em] text-muted"
+            >
+              Project
+            </label>
+            <select
+              id="project"
+              value={selectedProjectId ?? ""}
+              onChange={(event) => selectProject(event.target.value)}
+              disabled={!overview?.projects.length}
+              className="mt-2 min-w-64 border border-ink bg-paper px-3 py-2 text-sm"
+            >
+              {overview?.projects.length ? (
+                overview.projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))
+              ) : (
+                <option value="">No project available</option>
+              )}
+            </select>
           </div>
           <div className="col-span-12 mt-8 grid grid-cols-3 gap-4 md:col-span-3 md:mt-0">
             <Metric label="Tasks" value={overview?.tasks.length ?? 0} />

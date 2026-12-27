@@ -4,6 +4,12 @@ export interface VersionedRef {
   digest: string;
 }
 
+export interface Project {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
 export interface TaskSpec {
   id: string;
   version: string;
@@ -66,6 +72,8 @@ export interface Rollout {
 }
 
 export interface Overview {
+  projectId: string | null;
+  projects: Project[];
   tasks: TaskSpec[];
   experiments: Experiment[];
   models: ModelEndpoint[];
@@ -78,4 +86,3 @@ export interface RolloutEvent {
   payload: Record<string, unknown>;
   createdAt: string;
 }
-
